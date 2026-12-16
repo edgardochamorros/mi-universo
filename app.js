@@ -1,6 +1,5 @@
-
-/* MI UNIVERSO ERES — APP.JS
-   ESPACIO COMPARTIDO, SINCRONIZADO Y EDICIÓN DE NOTAS
+/* Mi Universo Eres — app.js
+   Notas y recuerdos compartidos con Supabase.
 */
 (() => {
   "use strict";
@@ -11,786 +10,573 @@
   const MAX_IMAGE_SIZE = 8 * 1024 * 1024;
 
   const $ = (id) => document.getElementById(id);
-
-  const requiredIds = [
-    "daysCount", "authMessage", "authPanel",
-    "contentPanel", "coverPhoto", "photoPlaceholder",
-    "notesList", "noteMessage", "photoInput",
-    "authForm", "email", "password", "signupBtn",
-    "logoutBtn", "noteForm", "noteTitle", "noteBody"
-  ];
-
-  const missing = requiredIds.filter(id => !$(id));
-
-  if (missing.length) {
-    console.error("Faltan elementos HTML:", missing);
-    if ($("authMessage")) {
-      $("authMessage").textContent =
-        `Faltan elementos: ${missing.join(", ")}`;
-    }
-    return;
-  }
-
-  const start = new Date(`${START_DATE}T00:00:00`);
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-
-  $("daysCount").textContent = Math.max(
-    0,
-    Math.floor((today - start) / 86400000)
-  ).toLocaleString("es-CL");
-
-  if (
-    !window.supabase ||
-    !window.SUPABASE_URL ||
-    !window.SUPABASE_ANON_KEY
-  ) {
-    $("authMessage").textContent =
-      "No se pudo cargar Supabase. Revisa config.js.";
-    return;
-  }
-
-  const client = window.supabase.createClient(
-    window.SUPABASE_URL,
-    window.SUPABASE_ANON_KEY,
-    {
-      auth: {
-        persistSession: true,
-        autoRefreshToken: true,
-        detectSessionInUrl: true
-      }
-    }
-  );
+  const client = (window.supabase?.createClient && window.SUPABASE_URL && window.SUPABASE_ANON_KEY)
+    ? window.supabase.createClient(window.SUPABASE_URL, window.SUPABASE_ANON_KEY)
+    : null;
 
   let currentUser = null;
-  let currentSpaceId = null;
-  let notesChannel = null;
-  let spaceChannel = null;
-  let sessionRun = 0;
-  let coverRun = 0;
+  let currentSpace = null;
+  let coverObjectUrl = null;
+  let busy = false;
 
-  // Identifica la nota que estamos modificando.
-  let editingNoteId = null;
+  const requiredIds = [
+    "coverPhoto", "photoPlaceholder", "photoInput", "daysCount",
+    "authPanel", "authForm", "email", "password", "signupBtn",
+    "authMessage", "contentPanel", "logoutBtn", "noteForm",
+    "noteTitle", "noteBody", "noteMessage", "notesList"
+  ];
 
-  function message(id, text) {
+  function message(id, text, isError = false) {
     const el = $(id);
-    if (el) el.textContent = text || "";
+    if (!el) return;
+    el.textContent = text || "";
+    el.style.color = isError ? "#ff9baf" : "";
   }
 
-  function displayCover(url) {
-    if (!url) return;
-
-    $("coverPhoto").src = url;
-    $("coverPhoto").hidden = false;
-    $("photoPlaceholder").hidden = true;
+  function setBusy(value) {
+    busy = value;
+    document.querySelectorAll("button").forEach((b) => {
+      if (b.dataset.keepEnabled !== "true") b.disabled = value;
+    });
   }
 
-  function hideCover() {
-    $("coverPhoto").removeAttribute("src");
-    $("coverPhoto").hidden = true;
-    $("photoPlaceholder").hidden = false;
+  function escapeHtml(value = "") {
+    return String(value).replace(/[&<>"']/g, (ch) => ({
+      "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+    })[ch]);
   }
 
-  function showSpaceError(error) {
-    console.error("Error consultando espacio:", error);
-
-    message(
-      "noteMessage",
-      `Error del espacio: ${error?.message || "Error desconocido"}`
-    );
+  function dateOnly(value) {
+    if (!value) return "";
+    const d = new Date(value);
+    if (Number.isNaN(d.getTime())) return "";
+    return new Intl.DateTimeFormat("es-CL", {
+      day: "2-digit", month: "long", year: "numeric", timeZone: "UTC"
+    }).format(d);
   }
 
-  async function getMySpace(user) {
-    if (!user?.id) {
-      return {
-        spaceId: null,
-        error: new Error("No hay usuario autenticado.")
-      };
-    }
+  function inputDate(value) {
+    if (!value) return new Date().toISOString().slice(0, 10);
+    return String(value).slice(0, 10);
+  }
 
-    const { data, error } = await client
+  function setVisible(el, visible) {
+    if (el) el.hidden = !visible;
+  }
+
+  function showAuth(show) {
+    setVisible($("authPanel"), show);
+    setVisible($("contentPanel"), !show);
+  }
+
+  function ensureStyles() {
+    if ($("miUniversoDynamicStyles")) return;
+    const style = document.createElement("style");
+    style.id = "miUniversoDynamicStyles";
+    style.textContent = `
+      .mu-section{margin:22px 0;padding:18px;border:1px solid rgba(231,170,196,.24);border-radius:20px;background:rgba(255,255,255,.035)}
+      .mu-section h2{margin:0 0 14px;color:#f6c7d9}
+      .mu-form{display:grid;gap:10px;margin:12px 0 18px}
+      .mu-form input,.mu-form textarea,.mu-form button,.mu-card button{font:inherit}
+      .mu-form input,.mu-form textarea{width:100%;box-sizing:border-box;padding:12px 14px;border-radius:12px;border:1px solid rgba(230,170,195,.35);background:rgba(0,0,0,.2);color:inherit}
+      .mu-form textarea{min-height:92px;resize:vertical}
+      .mu-actions{display:flex;gap:8px;flex-wrap:wrap}
+      .mu-btn{border:1px solid rgba(236,176,200,.45);border-radius:999px;padding:9px 15px;background:rgba(206,119,158,.16);color:inherit;cursor:pointer}
+      .mu-btn.danger{border-color:rgba(255,120,140,.5);background:rgba(255,70,100,.12)}
+      .mu-list{display:grid;gap:12px}
+      .mu-card{padding:15px;border:1px solid rgba(231,170,196,.2);border-radius:16px;background:rgba(0,0,0,.13);min-width:0}
+      .mu-card h3{margin:0 0 6px;color:#f7d4e1;overflow-wrap:anywhere}
+      .mu-card p{white-space:pre-wrap;overflow-wrap:anywhere}
+      .mu-meta{font-size:.86em;opacity:.72;margin:0 0 8px}
+      .mu-memory-img{display:block;width:100%;max-height:360px;object-fit:cover;border-radius:13px;margin:10px 0}
+      .mu-empty{opacity:.7;text-align:center;padding:14px}
+      .mu-editbox{margin-top:12px;padding-top:12px;border-top:1px solid rgba(231,170,196,.2)}
+      .mu-small{font-size:.88em;opacity:.8}
+      .mu-hidden{display:none!important}
+    `;
+    document.head.appendChild(style);
+  }
+
+  function ensureMemoriesArea() {
+    let section = $("memoriesSection");
+    if (section) return section;
+
+    section = document.createElement("section");
+    section.id = "memoriesSection";
+    section.className = "mu-section";
+    section.innerHTML = `
+      <h2>Nuestros recuerdos 📸</h2>
+      <form id="memoryForm" class="mu-form">
+        <input id="memoryTitle" maxlength="120" placeholder="Título del recuerdo" required>
+        <input id="memoryDate" type="date" required>
+        <textarea id="memoryDescription" maxlength="5000" placeholder="Cuéntennos qué pasó en este momento..."></textarea>
+        <label class="mu-small" for="memoryPhoto">Fotografía (máximo 8 MB)</label>
+        <input id="memoryPhoto" type="file" accept="image/*">
+        <div class="mu-actions">
+          <button class="mu-btn" type="submit">Guardar recuerdo ❤️</button>
+          <button class="mu-btn mu-hidden" id="cancelMemoryEdit" type="button">Cancelar edición</button>
+        </div>
+        <p id="memoryMessage" class="mu-small" aria-live="polite"></p>
+      </form>
+      <div id="memoriesList" class="mu-list"></div>
+    `;
+    const notes = $("notesList");
+    const notesSection = notes?.closest("section") || notes?.parentElement;
+    const content = $("contentPanel");
+    if (notesSection?.parentElement) notesSection.parentElement.insertBefore(section, notesSection.nextSibling);
+    else if (content) content.appendChild(section);
+    else document.body.appendChild(section);
+    return section;
+  }
+
+  function ensureNotesSection() {
+    const list = $("notesList");
+    if (!list) return;
+    const parent = list.closest("section") || list.parentElement;
+    if (parent && !parent.classList.contains("mu-section")) parent.classList.add("mu-section");
+    const form = $("noteForm");
+    if (form && !form.classList.contains("mu-form")) form.classList.add("mu-form");
+  }
+
+  async function getSpaceForUser(user) {
+    const { data: membership, error: memberError } = await client
       .from("couple_members")
-      .select("space_id")
+      .select("space_id, role, joined_at")
       .eq("user_id", user.id)
+      .order("joined_at", { ascending: true })
       .limit(1)
       .maybeSingle();
 
-    if (error) return { spaceId: null, error };
-
-    if (!data?.space_id) {
-      return {
-        spaceId: null,
-        error: new Error(
-          "Este usuario todavía no pertenece a un espacio."
-        )
-      };
+    if (memberError) throw memberError;
+    if (!membership?.space_id) {
+      throw new Error("Tu cuenta todavía no está vinculada al espacio compartido. Revisa couple_members en Supabase.");
     }
 
-    return { spaceId: data.space_id, error: null };
+    const { data: space, error: spaceError } = await client
+      .from("couple_spaces")
+      .select("id, name, cover_path")
+      .eq("id", membership.space_id)
+      .single();
+
+    if (spaceError) throw spaceError;
+    return space;
   }
 
-  async function getPrivateImageUrl(path) {
-    if (!path) return null;
-
-    const { data, error } = await client.storage
-      .from(BUCKET)
+  async function signedImageUrl(path) {
+    if (!path) return "";
+    const { data, error } = await client.storage.from(BUCKET)
       .createSignedUrl(path, SIGNED_URL_SECONDS);
-
-    if (error) {
-      console.error("Error obteniendo imagen:", error);
-      return null;
-    }
-
-    return data?.signedUrl || null;
+    if (error) throw error;
+    return data.signedUrl;
   }
 
   async function loadCover() {
-    if (!currentSpaceId) return;
+    const img = $("coverPhoto");
+    const placeholder = $("photoPlaceholder");
+    if (!img || !currentSpace) return;
 
-    const run = ++coverRun;
-    const expectedSpace = currentSpaceId;
-
-    const { data, error } = await client
-      .from("couple_spaces")
-      .select("cover_path")
-      .eq("id", expectedSpace)
-      .maybeSingle();
-
-    if (run !== coverRun || currentSpaceId !== expectedSpace) return;
-
-    if (error) {
-      console.error("Error cargando portada:", error);
+    if (!currentSpace.cover_path) {
+      img.removeAttribute("src");
+      setVisible(img, false);
+      setVisible(placeholder, true);
       return;
     }
 
-    if (!data?.cover_path) {
-      hideCover();
-      return;
+    try {
+      const url = await signedImageUrl(currentSpace.cover_path);
+      img.src = url;
+      setVisible(img, true);
+      setVisible(placeholder, false);
+    } catch (err) {
+      console.error("No se pudo cargar la portada:", err);
+      setVisible(img, false);
+      setVisible(placeholder, true);
     }
-
-    const url = await getPrivateImageUrl(data.cover_path);
-
-    if (run !== coverRun || currentSpaceId !== expectedSpace) return;
-
-    if (url) displayCover(url);
   }
 
-  async function uploadCover(file) {
-    if (!currentUser || !currentSpaceId || !file) return;
-
-    if (!file.type.startsWith("image/")) {
-      return message("noteMessage", "Selecciona una imagen.");
-    }
-
-    if (file.size > MAX_IMAGE_SIZE) {
-      return message(
-        "noteMessage",
-        "La fotografía debe pesar menos de 8 MB."
-      );
-    }
-
-    const userAtStart = currentUser.id;
-    const spaceAtStart = currentSpaceId;
-
-    message("noteMessage", "Subiendo portada…");
-
-    const ext = (
-      file.name.split(".").pop() || "jpg"
-    ).toLowerCase().replace(/[^a-z0-9]/g, "") || "jpg";
-
-    const path =
-      `couple/${userAtStart}/cover-${Date.now()}.${ext}`;
-
-    const { error: uploadError } = await client.storage
-      .from(BUCKET)
-      .upload(path, file, {
-        upsert: false,
-        contentType: file.type
-      });
-
-    if (uploadError) {
-      return message(
-        "noteMessage",
-        `Error al subir: ${uploadError.message}`
-      );
-    }
-
-    if (
-      currentUser?.id !== userAtStart ||
-      currentSpaceId !== spaceAtStart
-    ) return;
-
-    const { data: saved, error: saveError } = await client
-      .from("couple_spaces")
-      .update({ cover_path: path })
-      .eq("id", spaceAtStart)
-      .select("id,cover_path")
-      .maybeSingle();
-
-    if (saveError || !saved) {
-      console.error("Error guardando portada:", saveError);
-
-      return message(
-        "noteMessage",
-        `No se pudo guardar la portada: ${
-          saveError?.message || "No se actualizó ningún espacio."
-        }`
-      );
-    }
-
-    await loadCover();
-    message("noteMessage", "¡Portada compartida actualizada! ❤️");
-  }
-
-  // Prepara el formulario para crear una nota nueva.
-  function resetNoteEditor() {
-    editingNoteId = null;
-    $("noteForm").reset();
-
-    const submit = $("noteForm").querySelector(
-      'button[type="submit"]'
-    );
-
-    if (submit) submit.textContent = "💗 Guardar nota";
-
-    const heading = $("noteForm").querySelector("h3, h2");
-
-    if (heading) heading.textContent = "Dejar una nota 💌";
-
-    const cancel = $("noteCancelDynamic");
-    if (cancel) cancel.hidden = true;
-  }
-
-  // Crea el botón para cancelar la edición sin modificar el HTML.
-  function prepareNoteEditor() {
-    if ($("noteCancelDynamic")) return;
-
-    const cancel = document.createElement("button");
-    cancel.type = "button";
-    cancel.id = "noteCancelDynamic";
-    cancel.className = "button soft";
-    cancel.textContent = "Cancelar edición";
-    cancel.hidden = true;
-
-    cancel.addEventListener("click", () => {
-      resetNoteEditor();
-      message("noteMessage", "Edición cancelada.");
+  async function uploadImage(file, folder) {
+    if (!file) return null;
+    if (!file.type.startsWith("image/")) throw new Error("Selecciona un archivo de imagen.");
+    if (file.size > MAX_IMAGE_SIZE) throw new Error("La fotografía supera el límite de 8 MB.");
+    const ext = (file.name.split(".").pop() || "jpg").toLowerCase().replace(/[^a-z0-9]/g, "") || "jpg";
+    const path = `couple/${currentUser.id}/${folder}/${Date.now()}-${crypto.randomUUID()}.${ext}`;
+    const { error } = await client.storage.from(BUCKET).upload(path, file, {
+      cacheControl: "3600", upsert: false, contentType: file.type
     });
-
-    $("noteForm").append(cancel);
+    if (error) throw error;
+    return path;
   }
 
-  // Carga las notas y agrega el lápiz de edición a cada una.
+  async function changeCover(file) {
+    if (!file || !currentSpace) return;
+    setBusy(true);
+    try {
+      const path = await uploadImage(file, "covers");
+      const { error } = await client.from("couple_spaces")
+        .update({ cover_path: path })
+        .eq("id", currentSpace.id);
+      if (error) throw error;
+      currentSpace.cover_path = path;
+      await loadCover();
+      message("authMessage", "Portada compartida actualizada ❤️");
+    } catch (err) {
+      console.error(err);
+      message("authMessage", err.message || "No se pudo cambiar la portada.", true);
+    } finally {
+      if ($("photoInput")) $("photoInput").value = "";
+      setBusy(false);
+    }
+  }
+
   async function loadNotes() {
-    if (!currentSpaceId) return;
+    const list = $("notesList");
+    if (!list || !currentSpace) return;
+    list.innerHTML = '<p class="mu-empty">Cargando notas...</p>';
 
-    const expectedSpace = currentSpaceId;
-
-    const { data, error } = await client
-      .from("notes")
-      .select("id,title,content,created_at")
-      .eq("space_id", expectedSpace)
+    const { data, error } = await client.from("notes")
+      .select("id, space_id, title, content, created_at")
+      .eq("space_id", currentSpace.id)
       .order("created_at", { ascending: false });
 
-    if (currentSpaceId !== expectedSpace) return;
-
-    if (error) {
-      console.error("Error cargando notas:", error);
-      $("notesList").textContent =
-        `No se pudieron cargar las notas: ${error.message}`;
-      return;
-    }
-
-    $("notesList").replaceChildren();
-
+    if (error) throw error;
     if (!data?.length) {
-      const p = document.createElement("p");
-      p.className = "muted";
-      p.textContent =
-        "Todavía no hay notas. Pueden guardar la primera 💗";
-      $("notesList").append(p);
+      list.innerHTML = '<p class="mu-empty">Todavía no hay notas. ¡Escriban la primera! 💌</p>';
       return;
     }
 
-    for (const item of data) {
-      const article = document.createElement("article");
-      article.className = "note";
-
-      const h = document.createElement("h4");
-      h.textContent = item.title || "Sin título";
-
-      const p = document.createElement("p");
-      p.textContent = item.content || "";
-
-      const time = document.createElement("time");
-      time.textContent = item.created_at
-        ? new Date(item.created_at).toLocaleString("es-CL")
-        : "";
-
-      // Botón lápiz para modificar la nota.
-      const editButton = document.createElement("button");
-      editButton.type = "button";
-      editButton.className = "button soft small";
-      editButton.textContent = "✏️";
-      editButton.title = "Modificar esta nota";
-      editButton.setAttribute(
-        "aria-label",
-        `Editar nota: ${item.title || "Sin título"}`
-      );
-
-      editButton.addEventListener("click", () => {
-        editingNoteId = item.id;
-
-        $("noteTitle").value = item.title || "";
-        $("noteBody").value = item.content || "";
-
-        const submit = $("noteForm").querySelector(
-          'button[type="submit"]'
-        );
-
-        if (submit) submit.textContent = "💗 Guardar cambios";
-
-        const heading = $("noteForm").querySelector("h3, h2");
-
-        if (heading) heading.textContent = "Modificar nota ✏️";
-
-        $("noteCancelDynamic").hidden = false;
-
-        $("noteTitle").focus();
-
-        message(
-          "noteMessage",
-          "Modifica tu nota y pulsa Guardar cambios."
-        );
-
-        $("noteForm").scrollIntoView({
-          behavior: "smooth",
-          block: "center"
-        });
-      });
-
-      const actions = document.createElement("div");
-      actions.className = "actions";
-      actions.append(editButton);
-
-      article.append(h, p, time, actions);
-      $("notesList").append(article);
-    }
+    list.innerHTML = data.map((note) => `
+      <article class="mu-card" data-note-id="${escapeHtml(note.id)}">
+        <h3>${escapeHtml(note.title || "Sin título")}</h3>
+        <p class="mu-meta">${escapeHtml(dateOnly(note.created_at))}</p>
+        <p>${escapeHtml(note.content || "")}</p>
+        <div class="mu-actions">
+          <button class="mu-btn" type="button" data-action="edit-note" data-id="${escapeHtml(note.id)}">✏️ Editar</button>
+          <button class="mu-btn danger" type="button" data-action="delete-note" data-id="${escapeHtml(note.id)}">Eliminar</button>
+        </div>
+        <div class="mu-editbox mu-hidden" id="editNote-${escapeHtml(note.id)}">
+                  <input id="editNoteTitle-${escapeHtml(note.id)}" maxlength="120" value="${escapeHtml(note.title || "")}" placeholder="Título">
+          <textarea id="editNoteBody-${escapeHtml(note.id)}">${escapeHtml(note.content || "")}</textarea>
+          <div class="mu-actions">
+            <button class="mu-btn" type="button" data-action="save-note" data-id="${escapeHtml(note.id)}">Guardar cambios</button>
+            <button class="mu-btn" type="button" data-action="cancel-note" data-id="${escapeHtml(note.id)}">Cancelar</button>
+          </div>
+        </div>
+      </article>
+    `).join("");
   }
 
-  function subscribeNotes() {
-    if (!currentSpaceId) return;
-
-    notesChannel = client
-      .channel(`shared-notes-${currentSpaceId}`)
-      .on(
-        "postgres_changes",
-        {
-          event: "*",
-          schema: "public",
-          table: "notes",
-          filter: `space_id=eq.${currentSpaceId}`
-        },
-        () => loadNotes()
-      )
-      .subscribe(status => {
-        console.log("Sincronización notas:", status);
-      });
-  }
-
-  function subscribeSpace() {
-    if (!currentSpaceId) return;
-
-    spaceChannel = client
-      .channel(`shared-space-${currentSpaceId}`)
-      .on(
-        "postgres_changes",
-        {
-          event: "UPDATE",
-          schema: "public",
-          table: "couple_spaces",
-          filter: `id=eq.${currentSpaceId}`
-        },
-        () => loadCover()
-      )
-      .subscribe(status => {
-        console.log("Sincronización portada:", status);
-      });
-  }
-
-  async function removeChannels() {
-    const channels = [notesChannel, spaceChannel];
-
-    notesChannel = null;
-    spaceChannel = null;
-
-    for (const channel of channels) {
-      if (channel) await client.removeChannel(channel);
-    }
-  }
-
-  async function showSession(session) {
-    const thisRun = ++sessionRun;
-
-    currentUser = session?.user || null;
-    currentSpaceId = null;
-    ++coverRun;
-
-    resetNoteEditor();
-
-    await removeChannels();
-
-    if (thisRun !== sessionRun) return;
-
-    $("authPanel").hidden = !!currentUser;
-    $("contentPanel").hidden = !currentUser;
-
-    if (!currentUser) {
-      hideCover();
-      $("notesList").replaceChildren();
-      message("noteMessage", "");
+  async function saveNote(event) {
+    event.preventDefault();
+    if (!currentSpace || busy) return;
+    const title = $("noteTitle")?.value.trim() || "";
+    const content = $("noteBody")?.value.trim() || "";
+    if (!title && !content) {
+      message("noteMessage", "Escribe un título o contenido para la nota.", true);
       return;
     }
 
-    message("noteMessage", "Conectando con vuestro universo…");
-
-    const result = await getMySpace(currentUser);
-
-    if (thisRun !== sessionRun) return;
-
-    if (result.error) {
-      showSpaceError(result.error);
-      return;
-    }
-
-    currentSpaceId = result.spaceId;
-
-    console.log("Mi Universo conectado:", currentSpaceId);
-
-    await loadCover();
-
-    if (thisRun !== sessionRun) return;
-
-    await loadNotes();
-
-    if (thisRun !== sessionRun) return;
-
-    subscribeNotes();
-    subscribeSpace();
-
-    message("noteMessage", "Conectados a Nuestro Universo ❤️");
-  }
-
-  $("photoInput").addEventListener("change", async event => {
+    setBusy(true);
+    message("noteMessage", "Guardando...");
     try {
-      await uploadCover(event.target.files?.[0]);
-    } catch (error) {
-      console.error(error);
-      message("noteMessage", "Error inesperado al subir la portada.");
-    }
-
-    event.target.value = "";
-  });
-
-  $("authForm").addEventListener("submit", async event => {
-    event.preventDefault();
-
-    message("authMessage", "Conectando…");
-
-    const { error } = await client.auth.signInWithPassword({
-      email: $("email").value.trim(),
-      password: $("password").value
-    });
-
-    if (error) {
-      message(
-        "authMessage",
-        `No se pudo iniciar sesión: ${error.message}`
-      );
-    }
-  });
-
-  $("signupBtn").addEventListener("click", async () => {
-    message("authMessage", "Creando cuenta…");
-
-    const { data, error } = await client.auth.signUp({
-      email: $("email").value.trim(),
-      password: $("password").value
-    });
-
-    if (error) {
-      message("authMessage", `No se pudo crear la cuenta: ${error.message}`);
-    } else {
-      message(
-        "authMessage",
-        data.session
-          ? "Cuenta creada correctamente."
-          : "Revisa tu correo para confirmar la cuenta."
-      );
-    }
-  });
-
-  $("logoutBtn").addEventListener("click", async () => {
-    message("noteMessage", "Cerrando sesión…");
-
-    const { error } = await client.auth.signOut();
-
-    if (error) {
-      message(
-        "noteMessage",
-        `No se pudo cerrar sesión: ${error.message}`
-      );
-    }
-  });
-
-  prepareNoteEditor();
-
-  // Guarda una nota nueva o actualiza una existente.
-  $("noteForm").addEventListener("submit", async event => {
-    event.preventDefault();
-
-    if (!currentUser || !currentSpaceId) {
-      return message(
-        "noteMessage",
-        "Espera a que se conecte vuestro espacio."
-      );
-    }
-
-    const title = $("noteTitle").value.trim();
-    const content = $("noteBody").value.trim();
-
-    if (!title || !content) {
-      return message(
-        "noteMessage",
-        "Completa el título y el contenido."
-      );
-    }
-
-    const spaceAtStart = currentSpaceId;
-    const noteAtStart = editingNoteId;
-
-    message(
-      "noteMessage",
-      noteAtStart ? "Actualizando nota…" : "Guardando nota…"
-    );
-
-    let error;
-    let saved;
-
-    if (noteAtStart) {
-      const result = await client
-        .from("notes")
-        .update({ title, content })
-        .eq("id", noteAtStart)
-        .eq("space_id", spaceAtStart)
-        .select("id")
-        .maybeSingle();
-
-      error = result.error;
-      saved = result.data;
-    } else {
-      const result = await client
-        .from("notes")
-        .insert({
-          space_id: spaceAtStart,
-          title,
-          content
-        });
-
-      error = result.error;
-    }
-
-    if (error) {
-      console.error("Error guardando nota:", error);
-
-      return message(
-        "noteMessage",
-        `No se pudo guardar: ${error.message}`
-      );
-    }
-
-    if (currentSpaceId !== spaceAtStart) return;
-
-    if (noteAtStart && !saved) {
-      return message(
-        "noteMessage",
-        "No se pudo actualizar la nota. Revisa los permisos de edición en Supabase."
-      );
-    }
-
-    resetNoteEditor();
-
-    message(
-      "noteMessage",
-      noteAtStart
-        ? "¡Nota actualizada correctamente! ❤️"
-        : "¡Nota compartida guardada! 💗"
-    );
-
-    await loadNotes();
-  });
-
-  client.auth.onAuthStateChange((_event, session) => {
-    Promise.resolve().then(() => showSession(session));
-  });
-
-  client.auth.getSession()
-    .then(({ data, error }) => {
-      if (error) {
-        message(
-          "authMessage",
-          `Error recuperando sesión: ${error.message}`
-        );
-        return;
-      }
-
-      showSession(data.session);
-    })
-    .catch(error => {
-      console.error(error);
-      message(
-        "authMessage",
-        `Error inesperado: ${error.message || error}`
-      );
-    });
-
-  if ("serviceWorker" in navigator) {
-    window.addEventListener("load", () => {
-      navigator.serviceWorker
-        .register("./sw.js")
-        .catch(error => {
-          console.error("Error Service Worker:", error);
-        });
-    });
-  }
-
-})();
-niciar sesión: ${error.message}`
-      );
-    }
-  });
-
-  $("signupBtn").addEventListener("click", async () => {
-    message("authMessage", "Creando cuenta…");
-
-    const { data, error } = await client.auth.signUp({
-      email: $("email").value.trim(),
-      password: $("password").value
-    });
-
-    if (error) {
-      message(
-        "authMessage",
-        `No se pudo crear la cuenta: ${error.message}`
-      );
-    } else {
-      message(
-        "authMessage",
-        data.session
-          ? "Cuenta creada correctamente."
-          : "Revisa tu correo para confirmar la cuenta."
-      );
-    }
-  });
-
-  $("logoutBtn").addEventListener("click", async () => {
-    message("noteMessage", "Cerrando sesión…");
-
-    const { error } = await client.auth.signOut();
-
-    if (error) {
-      message(
-        "noteMessage",
-        `No se pudo cerrar sesión: ${error.message}`
-      );
-    }
-  });
-
-  $("noteForm").addEventListener("submit", async event => {
-    event.preventDefault();
-
-    if (!currentUser || !currentSpaceId) {
-      return message(
-        "noteMessage",
-        "Espera a que se conecte vuestro espacio."
-      );
-    }
-
-    const title = $("noteTitle").value.trim();
-    const content = $("noteBody").value.trim();
-
-    if (!title || !content) {
-      return message(
-        "noteMessage",
-        "Completa el título y el contenido."
-      );
-    }
-
-    const spaceAtStart = currentSpaceId;
-
-    message("noteMessage", "Guardando nota…");
-
-    const { error } = await client
-      .from("notes")
-      .insert({
-        space_id: spaceAtStart,
-        title,
+      const { error } = await client.from("notes").insert({
+        space_id: currentSpace.id,
+        title: title || "Nota sin título",
         content
       });
+      if (error) throw error;
+      $("noteForm").reset();
+      message("noteMessage", "Nota guardada ❤️");
+      await loadNotes();
+    } catch (err) {
+      console.error(err);
+      message("noteMessage", err.message || "No se pudo guardar la nota.", true);
+    } finally {
+      setBusy(false);
+    }
+  }
 
-    if (error) {
-      console.error("Error guardando nota:", error);
+  async function loadMemories() {
+    const list = $("memoriesList");
+    if (!list || !currentSpace) return;
+    list.innerHTML = '<p class="mu-empty">Cargando recuerdos...</p>';
 
-      return message(
-        "noteMessage",
-        `No se pudo guardar: ${error.message}`
-      );
+    const { data, error } = await client.from("memories")
+      .select("id, space_id, title, content, image_url, created_at")
+      .eq("space_id", currentSpace.id)
+      .order("created_at", { ascending: false });
+
+    if (error) throw error;
+    if (!data?.length) {
+      list.innerHTML = '<p class="mu-empty">Aquí aparecerán sus fotografías y momentos especiales. ✨</p>';
+      return;
     }
 
-    if (currentSpaceId !== spaceAtStart) return;
-
-    $("noteForm").reset();
-
-    message(
-      "noteMessage",
-      "¡Nota compartida guardada! 💗"
-    );
-
-    await loadNotes();
-  });
-
-  client.auth.onAuthStateChange((_event, session) => {
-    Promise.resolve().then(() => showSession(session));
-  });
-
-  client.auth.getSession()
-    .then(({ data, error }) => {
-      if (error) {
-        message(
-          "authMessage",
-          `Error recuperando sesión: ${error.message}`
-        );
-        return;
+    const cards = await Promise.all(data.map(async (memory) => {
+      let image = "";
+      if (memory.image_url) {
+        try { image = await signedImageUrl(memory.image_url); }
+        catch (err) { console.warn("No se pudo abrir una foto:", err); }
       }
+      return `
+        <article class="mu-card" data-memory-id="${escapeHtml(memory.id)}">
+          <h3>${escapeHtml(memory.title || "Nuestro recuerdo")}</h3>
+          <p class="mu-meta">${escapeHtml(dateOnly(memory.created_at))}</p>
+          ${image ? `<img class="mu-memory-img" src="${escapeHtml(image)}" alt="${escapeHtml(memory.title || "Fotografía de recuerdo")}" loading="lazy">` : ""}
+          <p>${escapeHtml(memory.content || "")}</p>
+          <div class="mu-actions">
+            <button class="mu-btn" type="button" data-action="edit-memory" data-id="${escapeHtml(memory.id)}">✏️ Editar</button>
+            <button class="mu-btn danger" type="button" data-action="delete-memory" data-id="${escapeHtml(memory.id)}">Eliminar</button>
+          </div>
+          <div class="mu-editbox mu-hidden" id="editMemory-${escapeHtml(memory.id)}">
+            <input id="editMemoryTitle-${escapeHtml(memory.id)}" maxlength="120" value="${escapeHtml(memory.title || "")}" placeholder="Título">
+            <input id="editMemoryDate-${escapeHtml(memory.id)}" type="date" value="${escapeHtml(inputDate(memory.created_at))}">
+            <textarea id="editMemoryDescription-${escapeHtml(memory.id)}">${escapeHtml(memory.content || "")}</textarea>
+            <label class="mu-small">Cambiar fotografía (opcional)</label>
+            <input id="editMemoryPhoto-${escapeHtml(memory.id)}" type="file" accept="image/*">
+            <div class="mu-actions">
+              <button class="mu-btn" type="button" data-action="save-memory" data-id="${escapeHtml(memory.id)}">Guardar cambios</button>
+              <button class="mu-btn" type="button" data-action="cancel-memory" data-id="${escapeHtml(memory.id)}">Cancelar</button>
+            </div>
+          </div>
+        </article>
+      `;
+    }));
+    list.innerHTML = cards.join("");
+  }
 
-      showSession(data.session);
-    })
-    .catch(error => {
-      console.error(error);
-      message(
-        "authMessage",
-        `Error inesperado: ${error.message || error}`
-      );
+  let editingMemoryId = null;
+
+  function resetMemoryForm() {
+    editingMemoryId = null;
+    $("memoryForm")?.reset();
+    if ($("memoryDate")) $("memoryDate").value = new Date().toISOString().slice(0, 10);
+    const submit = $("memoryForm")?.querySelector('button[type="submit"]');
+    if (submit) submit.textContent = "Guardar recuerdo ❤️";
+    setVisible($("cancelMemoryEdit"), false);
+  }
+
+  async function saveMemory(event) {
+    event.preventDefault();
+    if (!currentSpace || busy) return;
+
+    const title = $("memoryTitle")?.value.trim() || "";
+    const content = $("memoryDescription")?.value.trim() || "";
+    const date = $("memoryDate")?.value || new Date().toISOString().slice(0, 10);
+    const file = $("memoryPhoto")?.files?.[0] || null;
+
+    if (!title) {
+      message("memoryMessage", "Escribe un título para el recuerdo.", true);
+      return;
+    }
+
+    setBusy(true);
+    message("memoryMessage", "Guardando recuerdo...");
+    try {
+      const imagePath = file ? await uploadImage(file, "memories") : null;
+      const payload = {
+        space_id: currentSpace.id,
+        title,
+        content,
+        created_at: new Date(`${date}T12:00:00.000Z`).toISOString()
+      };
+      if (imagePath) payload.image_url = imagePath;
+
+      const { error } = await client.from("memories").insert(payload);
+      if (error) throw error;
+
+      resetMemoryForm();
+      message("memoryMessage", "Recuerdo guardado ❤️");
+      await loadMemories();
+    } catch (err) {
+      console.error(err);
+      message("memoryMessage", err.message || "No se pudo guardar el recuerdo.", true);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function updateNote(id) {
+    const title = $(`editNoteTitle-${id}`)?.value.trim() || "";
+    const content = $(`editNoteBody-${id}`)?.value.trim() || "";
+    if (!title && !content) return alert("La nota no puede quedar vacía.");
+    setBusy(true);
+    try {
+      const { error } = await client.from("notes")
+        .update({ title: title || "Nota sin título", content })
+        .eq("id", id).eq("space_id", currentSpace.id);
+      if (error) throw error;
+      await loadNotes();
+    } catch (err) {
+      console.error(err);
+      alert(err.message || "No se pudo actualizar la nota.");
+    } finally { setBusy(false); }
+  }
+
+  async function updateMemory(id) {
+    const title = $(`editMemoryTitle-${id}`)?.value.trim() || "";
+    const content = $(`editMemoryDescription-${id}`)?.value.trim() || "";
+    const date = $(`editMemoryDate-${id}`)?.value;
+    const file = $(`editMemoryPhoto-${id}`)?.files?.[0] || null;
+    if (!title || !date) return alert("Completa el título y la fecha.");
+    setBusy(true);
+    try {
+      const payload = {
+        title, content,
+        created_at: new Date(`${date}T12:00:00.000Z`).toISOString()
+      };
+      if (file) payload.image_url = await uploadImage(file, "memories");
+      const { error } = await client.from("memories")
+        .update(payload).eq("id", id).eq("space_id", currentSpace.id);
+      if (error) throw error;
+      await loadMemories();
+    } catch (err) {
+      console.error(err);
+      alert(err.message || "No se pudo actualizar el recuerdo.");
+    } finally { setBusy(false); }
+  }
+
+  async function deleteRecord(table, id, label) {
+    if (!confirm(`¿Seguro que quieres eliminar ${label}? Esta acción no se puede deshacer.`)) return;
+    setBusy(true);
+    try {
+      const { error } = await client.from(table).delete()
+        .eq("id", id).eq("space_id", currentSpace.id);
+      if (error) throw error;
+      if (table === "notes") await loadNotes();
+      else await loadMemories();
+    } catch (err) {
+      console.error(err);
+      alert(err.message || `No se pudo eliminar ${label}.`);
+    } finally { setBusy(false); }
+  }
+
+  async function onListClick(event) {
+    const button = event.target.closest("button[data-action]");
+    if (!button || busy) return;
+    const { action, id } = button.dataset;
+    if (!id) return;
+
+    if (action === "edit-note") setVisible($(`editNote-${id}`), true);
+    if (action === "cancel-note") setVisible($(`editNote-${id}`), false);
+    if (action === "save-note") await updateNote(id);
+    if (action === "delete-note") await deleteRecord("notes", id, "esta nota");
+    if (action === "edit-memory") setVisible($(`editMemory-${id}`), true);
+    if (action === "cancel-memory") setVisible($(`editMemory-${id}`), false);
+    if (action === "save-memory") await updateMemory(id);
+    if (action === "delete-memory") await deleteRecord("memories", id, "este recuerdo");
+  }
+
+  async function refreshSharedContent() {
+    await loadCover();
+    await Promise.all([loadNotes(), loadMemories()]);
+  }
+
+  async function handleSession(session) {
+    currentUser = session?.user || null;
+    if (!currentUser) {
+      currentSpace = null;
+      showAuth(true);
+      if ($("notesList")) $("notesList").innerHTML = "";
+      if ($("memoriesList")) $("memoriesList").innerHTML = "";
+      return;
+    }
+
+    showAuth(false);
+    try {
+      currentSpace = await getSpaceForUser(currentUser);
+      await refreshSharedContent();
+    } catch (err) {
+      console.error(err);
+      const target = $("authMessage") || $("noteMessage");
+      if (target) {
+        target.textContent = err.message || "No se pudo cargar el espacio compartido.";
+        target.style.color = "#ff9baf";
+      }
+    }
+       }
+     async function init() {
+    ensureStyles();
+    ensureNotesSection();
+    ensureMemoriesArea();
+
+    const days = Math.max(0, Math.floor((Date.now() - new Date(`${START_DATE}T00:00:00`).getTime()) / 86400000));
+    if ($("daysCount")) $("daysCount").textContent = String(days);
+
+    if (!client) {
+      message("authMessage", "No se pudo iniciar Supabase. Revisa que config.js y la librería Supabase estén cargados antes de app.js.", true);
+      return;
+    }
+    if (!window.SUPABASE_URL || !window.SUPABASE_ANON_KEY) {
+      message("authMessage", "Falta la configuración de Supabase en config.js.", true);
+      return;
+    }
+
+    $("authForm")?.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      if (busy) return;
+      setBusy(true);
+      message("authMessage", "Ingresando...");
+      try {
+        const email = $("email")?.value.trim();
+        const password = $("password")?.value || "";
+        const { data, error } = await client.auth.signInWithPassword({ email, password });
+        if (error) throw error;
+        await handleSession(data.session);
+      } catch (err) {
+        message("authMessage", err.message || "No se pudo iniciar sesión.", true);
+      } finally { setBusy(false); }
     });
 
-  if ("serviceWorker" in navigator) {
-    window.addEventListener("load", () => {
-      navigator.serviceWorker
-        .register("./sw.js")
-        .catch(error => {
-          console.error("Error Service Worker:", error);
-        });
+    $("signupBtn")?.addEventListener("click", async () => {
+      if (busy) return;
+      const email = $("email")?.value.trim();
+      const password = $("password")?.value || "";
+      if (!email || password.length < 6) {
+        message("authMessage", "Ingresa un correo y una contraseña de al menos 6 caracteres.", true);
+        return;
+      }
+      setBusy(true);
+      message("authMessage", "Creando cuenta...");
+      try {
+        const { error } = await client.auth.signUp({ email, password });
+        if (error) throw error;
+        message("authMessage", "Cuenta creada. Si Supabase solicita confirmación, revisa tu correo. Luego inicia sesión.", false);
+      } catch (err) {
+        message("authMessage", err.message || "No se pudo crear la cuenta.", true);
+      } finally { setBusy(false); }
+    });
+
+    $("logoutBtn")?.addEventListener("click", async () => {
+      if (busy) return;
+      setBusy(true);
+      try {
+        const { error } = await client.auth.signOut();
+        if (error) throw error;
+        await handleSession(null);
+      } catch (err) { alert(err.message || "No se pudo cerrar sesión."); }
+      finally { setBusy(false); }
+    });
+
+    $("noteForm")?.addEventListener("submit", saveNote);
+    $("notesList")?.addEventListener("click", onListClick);
+    $("memoriesList")?.addEventListener("click", onListClick);
+    $("memoryForm")?.addEventListener("submit", saveMemory);
+    $("cancelMemoryEdit")?.addEventListener("click", resetMemoryForm);
+    $("photoInput")?.addEventListener("change", (event) => changeCover(event.target.files?.[0]));
+
+    $("memoryDate").value = new Date().toISOString().slice(0, 10);
+
+    const { data, error } = await client.auth.getSession();
+    if (error) {
+      message("authMessage", error.message, true);
+      return;
+    }
+    await handleSession(data.session);
+    client.auth.onAuthStateChange((_event, session) => {
+      // Evita bloquear el callback de Supabase mientras se consultan tablas.
+      Promise.resolve().then(() => handleSession(session));
     });
   }
 
+  document.addEventListener("DOMContentLoaded", init);
 })();
