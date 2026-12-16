@@ -1,45 +1,89 @@
 
+/* Mi Universo Eres — app.js corregido */
 (() => {
+  "use strict";
+
   const START_DATE = "2026-04-25";
   const BUCKET = "Imagenes";
   const SIGNED_URL_SECONDS = 3600;
   const MAX_IMAGE_SIZE = 8 * 1024 * 1024;
-
   const $ = (id) => document.getElementById(id);
+
+  const requiredIds = [
+    "daysCount", "authMessage", "authPanel", "contentPanel", "coverPhoto",
+    "photoPlaceholder", "notesList", "noteMessage", "photoInput", "authForm",
+    "email", "password", "signupBtn", "logoutBtn", "noteForm", "noteTitle", "noteBody"
+  ];
+
+  const missing = requiredIds.filter((id) => !$(id));
+
+  if (missing.length) {
+    console.error("Mi Universo: faltan elementos HTML:", missing);
+    const authMessage = $("authMessage");
+    if (authMessage) {
+      authMessage.textContent =
+        `Faltan elementos en index.html: ${missing.join(", ")}`;
+    }
+    return;
+  }
 
   const start = new Date(`${START_DATE}T00:00:00`);
   const today = new Date();
   today.setHours(0, 0, 0, 0);
 
-  const days = Math.max(0, Math.floor(
-    (today - start) / 86400000
-  ));
-
-  $("daysCount").textContent = days.toLocaleString("es-CL");
+  $("daysCount").textContent = Math.max(
+    0,
+    Math.floor((today - start) / 86400000)
+  ).toLocaleString("es-CL");
 
   if (
     !window.supabase ||
     !window.SUPABASE_URL ||
-    !window.SUPABASE_ANON_KEY ||
-    window.SUPABASE_ANON_KEY.includes("PEGA_AQUI")
+    !window.SUPABASE_ANON_KEY
   ) {
     $("authMessage").textContent =
-      "Falta configurar Supabase en config.js.";
+      "No se pudo cargar Supabase. Revisa config.js.";
     return;
   }
 
   const client = window.supabase.createClient(
     window.SUPABASE_URL,
-    window.SUPABASE_ANON_KEY
+    window.SUPABASE_ANON_KEY,
+    {
+      auth: {
+        persistSession: true,
+        autoRefreshToken: true,
+        detectSessionInUrl: true
+      }
+    }
   );
 
   let currentUser = null;
   let currentSpaceId = null;
   let notesChannel = null;
+  let sessionRun = 0;
 
   function message(id, text) {
-    const element = $(id);
-    if (element) element.textContent = text || "";
+    const el = $(id);
+    if (el) el.textContent = text || "";
+  }
+
+  function showSpaceError(error) {
+    console.error(
+      "Mi Universo — error consultando couple_members:",
+      error
+    );
+
+    const code = error?.code ? `${error.code}: ` : "";
+    const detail =
+      error?.message ||
+      error?.details ||
+      "Supabase no devolvió detalles.";
+
+    message(
+      "noteMessage",
+      `No se pudo consultar tu espacio (${code}${detail}).`
+    );
   }
 
   function displayCover(url) {
@@ -49,24 +93,44 @@
     $("photoPlaceholder").hidden = true;
   }
 
-  async function getMySpace() {
-    if (!currentUser) return null;
+  async function getMySpace(user) {
+    if (!user?.id) {
+      return {
+        spaceId: null,
+        error: new Error("No hay un usuario autenticado.")
+      };
+    }
+
+    console.log("Usuario autenticado:", user.id);
 
     const { data, error } = await client
       .from("couple_members")
       .select("space_id")
-      .eq("user_id", currentUser.id)
+      .eq("user_id", user.id)
       .limit(1)
       .maybeSingle();
 
     if (error) {
-      console.error("Error buscando espacio:", error);
-      return null;
+      return { spaceId: null, error };
     }
 
-    return data?.space_id || null;
-  }
+    console.log("Membresía encontrada:", data);
 
+    if (!data?.space_id) {
+      return {
+        spaceId: null,
+        error: new Error(
+          `No se encontró membresía para el usuario ${user.id}.`
+        )
+      };
+    }
+
+    return {
+      spaceId: data.space_id,
+      error: null
+    };
+  }
+  
   async function getPrivateImageUrl(path) {
     if (!path) return null;
 
@@ -75,7 +139,7 @@
       .createSignedUrl(path, SIGNED_URL_SECONDS);
 
     if (error) {
-      console.error("Error generando enlace:", error);
+      console.error("Error generando enlace de imagen:", error);
       return null;
     }
 
@@ -114,7 +178,10 @@
     }
 
     if (file.size > MAX_IMAGE_SIZE) {
-      return message("noteMessage", "La foto debe pesar menos de 8 MB.");
+      return message(
+        "noteMessage",
+        "La foto debe pesar menos de 8 MB."
+      );
     }
 
     message("noteMessage", "Subiendo fotografía…");
@@ -146,7 +213,6 @@
       .eq("id", currentSpaceId);
 
     if (saveError) {
-      console.error("Error guardando portada:", saveError);
       return message(
         "noteMessage",
         `No se pudo guardar la portada: ${saveError.message}`
@@ -159,7 +225,6 @@
     message("noteMessage", "Fotografía actualizada. ❤️");
   }
 
-  // Lee únicamente las notas del espacio compartido.
   async function loadNotes() {
     if (!currentSpaceId) return;
 
@@ -207,7 +272,6 @@
     }
   }
 
-  // Actualiza la lista cuando cualquiera de los dos guarda una nota.
   function subscribeNotes() {
     if (!currentSpaceId) return;
 
@@ -231,9 +295,11 @@
       .subscribe((status) => {
         console.log("Sincronización de notas:", status);
       });
-  }
-
+            }
+  
   async function showSession(session) {
+    const thisRun = ++sessionRun;
+
     currentUser = session?.user || null;
     currentSpaceId = null;
 
@@ -242,6 +308,8 @@
       notesChannel = null;
     }
 
+    if (thisRun !== sessionRun) return;
+
     $("authPanel").hidden = !!currentUser;
     $("contentPanel").hidden = !currentUser;
 
@@ -249,26 +317,45 @@
       $("coverPhoto").hidden = true;
       $("photoPlaceholder").hidden = false;
       $("notesList").replaceChildren();
+      message("noteMessage", "");
       return;
     }
 
-    message("noteMessage", "Conectando al espacio compartido…");
+    message(
+      "noteMessage",
+      "Sesión iniciada. Buscando vuestro espacio compartido…"
+    );
 
-    currentSpaceId = await getMySpace();
+    const result = await getMySpace(currentUser);
 
-    if (!currentSpaceId) {
-      message(
-        "noteMessage",
-        "No se encontró tu espacio compartido. Revisa couple_members."
-      );
+    if (thisRun !== sessionRun) return;
+
+    if (result.error) {
+      showSpaceError(result.error);
       return;
     }
+
+    currentSpaceId = result.spaceId;
+
+    console.info(
+      "Mi Universo — espacio conectado:",
+      currentSpaceId
+    );
 
     await loadCover();
+
+    if (thisRun !== sessionRun) return;
+
     await loadNotes();
+
+    if (thisRun !== sessionRun) return;
+
     subscribeNotes();
 
-    message("noteMessage", "");
+    message(
+      "noteMessage",
+      "Conectados a Nuestro Universo ❤️"
+    );
   }
 
   $("photoInput").addEventListener("change", async (e) => {
@@ -278,6 +365,7 @@
 
   $("authForm").addEventListener("submit", async (e) => {
     e.preventDefault();
+
     message("authMessage", "Conectando…");
 
     const { error } = await client.auth.signInWithPassword({
@@ -285,7 +373,17 @@
       password: $("password").value
     });
 
-    if (error) message("authMessage", error.message);
+    if (error) {
+      message(
+        "authMessage",
+        `No se pudo iniciar sesión: ${error.message}`
+      );
+    } else {
+      message(
+        "authMessage",
+        "Inicio de sesión correcto. Cargando vuestro espacio…"
+      );
+    }
   });
 
   $("signupBtn").addEventListener("click", async () => {
@@ -297,7 +395,10 @@
     });
 
     if (error) {
-      message("authMessage", error.message);
+      message(
+        "authMessage",
+        `No se pudo crear la cuenta: ${error.message}`
+      );
     } else {
       message(
         "authMessage",
@@ -309,17 +410,25 @@
   });
 
   $("logoutBtn").addEventListener("click", async () => {
-    await client.auth.signOut();
+    message("noteMessage", "Cerrando sesión…");
+
+    const { error } = await client.auth.signOut();
+
+    if (error) {
+      message(
+        "noteMessage",
+        `No se pudo cerrar sesión: ${error.message}`
+      );
+    }
   });
 
-  // Guarda las notas en la columna content y el espacio compartido.
   $("noteForm").addEventListener("submit", async (e) => {
     e.preventDefault();
 
     if (!currentUser || !currentSpaceId) {
       return message(
         "noteMessage",
-        "No estás conectado al espacio compartido."
+        "No estás conectado al espacio compartido. Espera a que termine la conexión."
       );
     }
 
@@ -327,7 +436,10 @@
     const content = $("noteBody").value.trim();
 
     if (!title || !content) {
-      return message("noteMessage", "Completa el título y la nota.");
+      return message(
+        "noteMessage",
+        "Completa el título y la nota."
+      );
     }
 
     message("noteMessage", "Guardando nota…");
@@ -336,12 +448,13 @@
       .from("notes")
       .insert({
         space_id: currentSpaceId,
-        title: title,
-        content: content
+        title,
+        content
       });
 
     if (error) {
       console.error("Error guardando nota:", error);
+
       return message(
         "noteMessage",
         `No se pudo guardar: ${error.message}`
@@ -349,10 +462,41 @@
     }
 
     $("noteForm").reset();
-    message("noteMessage", "¡Nota compartida guardada! 💗");
+
+    message(
+      "noteMessage",
+      "¡Nota compartida guardada! 💗"
+    );
 
     await loadNotes();
   });
+
+  // Evita consultas dentro del callback interno de autenticación.
+  client.auth.onAuthStateChange((_event, session) => {
+    Promise.resolve().then(() => showSession(session));
+  });
+
+  client.auth.getSession()
+    .then(({ data, error }) => {
+      if (error) {
+        console.error("Error recuperando sesión:", error);
+        message(
+          "authMessage",
+          `No se pudo recuperar la sesión: ${error.message}`
+        );
+        return;
+      }
+
+      showSession(data.session);
+    })
+    .catch((error) => {
+      console.error("Error inesperado:", error);
+
+      message(
+        "authMessage",
+        `Error recuperando sesión: ${error.message || error}`
+      );
+    });
 
   if ("serviceWorker" in navigator) {
     window.addEventListener("load", () => {
@@ -363,17 +507,5 @@
         });
     });
   }
-
-  client.auth.getSession().then(({ data, error }) => {
-    if (error) {
-      console.error("Error recuperando sesión:", error);
-      return;
-    }
-
-    showSession(data.session);
-  });
-
-  client.auth.onAuthStateChange((_event, session) => {
-    showSession(session);
-  });
 })();
+
