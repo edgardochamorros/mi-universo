@@ -1,3 +1,4 @@
+
 <!doctype html>
 <html lang="es">
 <head>
@@ -9,68 +10,315 @@
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <title>Mi Universo Eres ❤️</title>
   <link rel="stylesheet" href="./styles.css">
+
+  <style>
+    .photo-wrap {
+      position: relative;
+      overflow: hidden;
+    }
+
+    #coverPhoto {
+      width: 100%;
+      max-height: 360px;
+      object-fit: cover;
+      border-radius: 18px;
+    }
+
+    .photo-actions {
+      display: flex;
+      justify-content: center;
+      margin: 14px 0;
+    }
+
+    .photo-button {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 13px 22px;
+      border-radius: 30px;
+      background: #d96d99;
+      color: white;
+      font-weight: bold;
+      cursor: pointer;
+      border: none;
+      font-size: 15px;
+    }
+
+    .note-actions {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-top: 12px;
+    }
+
+    .note-actions button {
+      flex: 1;
+      min-width: 100px;
+    }
+
+    .clear-button {
+      background: #eee2e8 !important;
+      color: #714b60 !important;
+    }
+
+    .cancel-button {
+      background: #eee2e8 !important;
+      color: #714b60 !important;
+    }
+
+    .note textarea,
+    #noteBody {
+      width: 100%;
+      box-sizing: border-box;
+    }
+
+    button, .photo-button {
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    #photoInput {
+      display: none;
+    }
+
+    .message {
+      overflow-wrap: anywhere;
+    }
+  </style>
 </head>
+
 <body>
   <main class="app-shell">
+
     <header class="hero">
+
       <div class="photo-wrap">
-        <img id="coverPhoto" alt="Nuestra fotografía" hidden>
+
+        <img
+          id="coverPhoto"
+          alt="Nuestra fotografía"
+          hidden
+        >
+
         <div id="photoPlaceholder" class="photo-placeholder">
           <span class="camera">♡</span>
           <strong>Nuestra fotografía</strong>
           <small>Este espacio es para una foto de los dos</small>
         </div>
-        <label class="change-photo" for="photoInput">Cambiar nuestra foto</label>
-        <input id="photoInput" type="file" accept="image/*" hidden>
+
       </div>
+
+      <div class="photo-actions">
+        <label for="photoInput" class="photo-button">
+          📷 Cambiar nuestra foto
+        </label>
+        <input
+          id="photoInput"
+          type="file"
+          accept="image/*"
+        >
+      </div>
+
       <p class="eyebrow">NUESTRO PEQUEÑO MUNDO</p>
+
       <h1>Mi Universo Eres <span>♥</span></h1>
+
       <p class="subtitle">Tú y yo, nuestra historia.</p>
+
       <section class="counter-card" aria-live="polite">
+
         <p>Nuestra historia comenzó hace</p>
-        <div><strong id="daysCount">—</strong><span>días</span></div>
+
+        <div>
+          <strong id="daysCount">—</strong>
+          <span>días</span>
+        </div>
+
         <small>Desde el 25 de abril de 2026</small>
-        <p class="quote">Y cada día te volvería a elegir.</p>
+
+        <p class="quote">
+          Y cada día te volvería a elegir.
+        </p>
+
       </section>
+
     </header>
 
     <section id="authPanel" class="panel auth-panel">
+
       <h2>Entrar a nuestro universo</h2>
-      <p>Inicia sesión o crea una cuenta para guardar y compartir sus recuerdos.</p>
+
+      <p>
+        Inicia sesión o crea una cuenta para guardar
+        y compartir sus recuerdos.
+      </p>
+
       <form id="authForm">
-        <input id="email" type="email" placeholder="Correo electrónico" autocomplete="email" required>
-        <input id="password" type="password" placeholder="Contraseña (mínimo 6 caracteres)" autocomplete="current-password" minlength="6" required>
+
+        <input
+          id="email"
+          type="email"
+          placeholder="Correo electrónico"
+          autocomplete="email"
+          required
+        >
+
+        <input
+          id="password"
+          type="password"
+          placeholder="Contraseña (mínimo 6 caracteres)"
+          autocomplete="current-password"
+          minlength="6"
+          required
+        >
+
         <div class="button-row">
-          <button type="submit">Iniciar sesión</button>
-          <button type="button" class="secondary" id="signupBtn">Crear cuenta</button>
+
+          <button type="submit">
+            Iniciar sesión
+          </button>
+
+          <button
+            type="button"
+            class="secondary"
+            id="signupBtn"
+          >
+            Crear cuenta
+          </button>
+
         </div>
+
       </form>
+
       <p id="authMessage" class="message" role="status"></p>
+
     </section>
 
     <section id="contentPanel" hidden>
+
       <div class="welcome-row">
-        <div><span class="eyebrow">BIENVENIDOS</span><h2>Nuestros recuerdos</h2></div>
-        <button id="logoutBtn" class="secondary small">Salir</button>
+
+        <div>
+          <span class="eyebrow">BIENVENIDOS</span>
+          <h2>Nuestros recuerdos</h2>
+        </div>
+
+        <button
+          id="logoutBtn"
+          class="secondary small"
+          type="button"
+        >
+          Salir
+        </button>
+
       </div>
+
       <section class="panel">
+
         <h3>Dejar una nota 💌</h3>
+
         <form id="noteForm">
-          <input id="noteTitle" maxlength="90" placeholder="Título de la nota" required>
-          <textarea id="noteBody" maxlength="3000" rows="4" placeholder="Escribe algo que quieras guardar..." required></textarea>
-          <button type="submit">Guardar nota</button>
+
+          <input
+            id="noteTitle"
+            maxlength="90"
+            placeholder="Título de la nota"
+            required
+          >
+
+          <textarea
+            id="noteBody"
+            maxlength="3000"
+            rows="4"
+            placeholder="Escribe algo que quieras guardar..."
+            required
+          ></textarea>
+
+          <div class="note-actions">
+
+            <button type="submit" id="saveNoteBtn">
+              💗 Guardar nota
+            </button>
+
+            <button
+              type="button"
+              id="clearNoteBtn"
+              class="clear-button"
+            >
+              🧹 Limpiar
+            </button>
+
+            <button
+              type="button"
+              id="cancelEditBtn"
+              class="cancel-button"
+              hidden
+            >
+              Cancelar edición
+            </button>
+
+          </div>
+
         </form>
+
         <p id="noteMessage" class="message" role="status"></p>
+
       </section>
+
       <section class="notes-section">
-        <h3>Sus notas</h3>
-        <div id="notesList" class="notes-list"><p class="muted">Conecta tu cuenta para ver sus notas.</p></div>
+
+        <h3>Sus notas 💕
+
+        </h3>
+
+        <div id="notesList" class="notes-list">
+
+          <p class="muted">
+            Conecta tu cuenta para ver sus notas.
+          </p>
+
+        </div>
+
       </section>
+
     </section>
-    <footer>Hecho con cariño, para ustedes dos. ♡</footer>
+
+    <footer>
+      Hecho con cariño, para ustedes dos. ♡
+    </footer>
+
   </main>
+
+  <script>
+    // Limpiar los campos sin borrar las notas guardadas.
+    document.addEventListener("DOMContentLoaded", () => {
+
+      const form = document.getElementById("noteForm");
+      const clear = document.getElementById("clearNoteBtn");
+      const cancel = document.getElementById("cancelEditBtn");
+
+      if (clear && form) {
+        clear.addEventListener("click", () => {
+          form.reset();
+          document.getElementById("noteTitle").focus();
+        });
+      }
+
+      if (cancel && form) {
+        cancel.addEventListener("click", () => {
+          form.reset();
+          cancel.hidden = true;
+          document.getElementById("saveNoteBtn").textContent =
+            "💗 Guardar nota";
+        });
+      }
+
+    });
+  </script>
+
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="./config.js"></script>
   <script src="./app.js"></script>
+
 </body>
 </html>
