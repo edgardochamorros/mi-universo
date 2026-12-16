@@ -3,4 +3,4 @@
 // Nunca pegues aquí una service_role key ni una contraseña.
 window.SUPABASE_URL = "https://uciaaipjhnsztdngbvzv.supabase.co";
 
-window.SUPABASE_ANON_KEY = "PEGA_AQUI_TU_CLAVE_PUBLICA";
+window.SUPABASE_ANON_KEY = "sb_publishable_d_QlUaUfyXYHmQfAxPN8hA_Ys2kLiVJ
