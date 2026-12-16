@@ -65,29 +65,68 @@
     return data?.signedUrl || null;
   }
 
-  // Muestra la fotografía guardada para el usuario.
+  // Busca el espacio compartido del usuario.
+  async function getMySpace() {
+    if (!currentUser) return null;
+
+    const { data, error } = await client
+      .from("couple_members")
+      .select("space_id")
+      .eq("user_id", currentUser.id)
+      .limit(1)
+      .maybeSingle();
+
+    if (error) {
+      console.error("Error buscando espacio:", error);
+      return null;
+    }
+
+    return data?.space_id || null;
+  }
+
+  // Carga la fotografía del espacio compartido.
   async function loadCover() {
     if (!currentUser) return;
 
+    const spaceId = await getMySpace();
+
+    if (!spaceId) {
+      console.error("El usuario no tiene un espacio compartido.");
+      return message(
+        "noteMessage",
+        "No se encontró el espacio compartido."
+      );
+    }
+
     const { data, error } = await client
-      .from("couple_settings")
+      .from("couple_spaces")
       .select("cover_path")
-      .eq("user_id", currentUser.id)
+      .eq("id", spaceId)
       .maybeSingle();
 
     if (error) {
       console.error("Error consultando portada:", error);
-      return message("noteMessage", "No se pudo consultar la fotografía.");
+      return message(
+        "noteMessage",
+        `No se pudo consultar la fotografía: ${error.message}`
+      );
     }
 
-    if (!data?.cover_path) return;
+    if (!data?.cover_path) {
+      $("coverPhoto").hidden = true;
+      $("photoPlaceholder").hidden = false;
+      return;
+    }
 
     const url = await getPrivateImageUrl(data.cover_path);
 
     if (url) {
       displayCover(url);
     } else {
-      message("noteMessage", "No se pudo abrir la fotografía privada.");
+      message(
+        "noteMessage",
+        "No se pudo abrir la fotografía privada."
+      );
     }
   }
 
@@ -103,11 +142,28 @@
     if (!file) return;
 
     if (!file.type.startsWith("image/")) {
-      return message("noteMessage", "Elige un archivo de imagen.");
+      return message(
+        "noteMessage",
+        "Elige un archivo de imagen."
+      );
     }
 
     if (file.size > MAX_IMAGE_SIZE) {
-      return message("noteMessage", "La foto debe pesar menos de 8 MB.");
+      return message(
+        "noteMessage",
+        "La foto debe pesar menos de 8 MB."
+      );
+    }
+
+    message("noteMessage", "Buscando espacio compartido…");
+
+    const spaceId = await getMySpace();
+
+    if (!spaceId) {
+      return message(
+        "noteMessage",
+        "No se encontró el espacio compartido."
+      );
     }
 
     message("noteMessage", "Subiendo fotografía…");
@@ -116,6 +172,8 @@
       file.name.split(".").pop() || "jpg"
     ).toLowerCase().replace(/[^a-z0-9]/g, "") || "jpg";
 
+    // Se mantiene la ruta compatible con las políticas
+    // actuales de Storage.
     const path =
       `couple/${currentUser.id}/cover-${Date.now()}.${ext}`;
 
@@ -135,20 +193,27 @@
       );
     }
 
+    // Guarda la ruta en el espacio compartido.
     const { error: saveError } = await client
-      .from("couple_settings")
-      .upsert({
-        user_id: currentUser.id,
-        cover_path: path,
-        updated_at: new Date().toISOString()
-      });
+      .from("couple_spaces")
+      .update({
+        cover_path: path
+      })
+      .eq("id", spaceId);
 
     if (saveError) {
       console.error("Error guardando portada:", saveError);
 
-      await client.storage
+      const { error: removeError } = await client.storage
         .from(BUCKET)
         .remove([path]);
+
+      if (removeError) {
+        console.error(
+          "No se pudo retirar la fotografía:",
+          removeError
+        );
+      }
 
       return message(
         "noteMessage",
@@ -160,7 +225,10 @@
 
     if (url) {
       displayCover(url);
-      message("noteMessage", "¡Fotografía actualizada! ❤️");
+      message(
+        "noteMessage",
+        "¡Fotografía compartida actualizada! ❤️"
+      );
     } else {
       message(
         "noteMessage",
@@ -344,4 +412,4 @@
   });
 
 })();
-    
+        
