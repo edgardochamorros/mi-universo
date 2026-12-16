@@ -1,5 +1,7 @@
 
-/* Mi Universo Eres — app.js corregido */
+/* MI UNIVERSO ERES — APP.JS
+   VERSION: ESPACIO COMPARTIDO Y SINCRONIZADO
+*/
 (() => {
   "use strict";
 
@@ -7,22 +9,24 @@
   const BUCKET = "Imagenes";
   const SIGNED_URL_SECONDS = 3600;
   const MAX_IMAGE_SIZE = 8 * 1024 * 1024;
+
   const $ = (id) => document.getElementById(id);
 
   const requiredIds = [
-    "daysCount", "authMessage", "authPanel", "contentPanel", "coverPhoto",
-    "photoPlaceholder", "notesList", "noteMessage", "photoInput", "authForm",
-    "email", "password", "signupBtn", "logoutBtn", "noteForm", "noteTitle", "noteBody"
+    "daysCount", "authMessage", "authPanel",
+    "contentPanel", "coverPhoto", "photoPlaceholder",
+    "notesList", "noteMessage", "photoInput",
+    "authForm", "email", "password", "signupBtn",
+    "logoutBtn", "noteForm", "noteTitle", "noteBody"
   ];
 
-  const missing = requiredIds.filter((id) => !$(id));
+  const missing = requiredIds.filter(id => !$(id));
 
   if (missing.length) {
-    console.error("Mi Universo: faltan elementos HTML:", missing);
-    const authMessage = $("authMessage");
-    if (authMessage) {
-      authMessage.textContent =
-        `Faltan elementos en index.html: ${missing.join(", ")}`;
+    console.error("Faltan elementos HTML:", missing);
+    if ($("authMessage")) {
+      $("authMessage").textContent =
+        `Faltan elementos: ${missing.join(", ")}`;
     }
     return;
   }
@@ -61,47 +65,45 @@
   let currentUser = null;
   let currentSpaceId = null;
   let notesChannel = null;
+  let spaceChannel = null;
   let sessionRun = 0;
+  let coverRun = 0;
 
   function message(id, text) {
     const el = $(id);
     if (el) el.textContent = text || "";
   }
 
-  function showSpaceError(error) {
-    console.error(
-      "Mi Universo — error consultando couple_members:",
-      error
-    );
-
-    const code = error?.code ? `${error.code}: ` : "";
-    const detail =
-      error?.message ||
-      error?.details ||
-      "Supabase no devolvió detalles.";
-
-    message(
-      "noteMessage",
-      `No se pudo consultar tu espacio (${code}${detail}).`
-    );
-  }
-
   function displayCover(url) {
     if (!url) return;
+
     $("coverPhoto").src = url;
     $("coverPhoto").hidden = false;
     $("photoPlaceholder").hidden = true;
+  }
+
+  function hideCover() {
+    $("coverPhoto").removeAttribute("src");
+    $("coverPhoto").hidden = true;
+    $("photoPlaceholder").hidden = false;
+  }
+
+  function showSpaceError(error) {
+    console.error("Error consultando espacio:", error);
+
+    message(
+      "noteMessage",
+      `Error del espacio: ${error?.message || "Error desconocido"}`
+    );
   }
 
   async function getMySpace(user) {
     if (!user?.id) {
       return {
         spaceId: null,
-        error: new Error("No hay un usuario autenticado.")
+        error: new Error("No hay usuario autenticado.")
       };
     }
-
-    console.log("Usuario autenticado:", user.id);
 
     const { data, error } = await client
       .from("couple_members")
@@ -114,13 +116,11 @@
       return { spaceId: null, error };
     }
 
-    console.log("Membresía encontrada:", data);
-
     if (!data?.space_id) {
       return {
         spaceId: null,
         error: new Error(
-          `No se encontró membresía para el usuario ${user.id}.`
+          "Este usuario todavía no pertenece a un espacio."
         )
       };
     }
@@ -130,7 +130,7 @@
       error: null
     };
   }
-  
+
   async function getPrivateImageUrl(path) {
     if (!path) return null;
 
@@ -139,7 +139,7 @@
       .createSignedUrl(path, SIGNED_URL_SECONDS);
 
     if (error) {
-      console.error("Error generando enlace de imagen:", error);
+      console.error("Error obteniendo imagen:", error);
       return null;
     }
 
@@ -149,24 +149,34 @@
   async function loadCover() {
     if (!currentSpaceId) return;
 
+    const run = ++coverRun;
+    const expectedSpace = currentSpaceId;
+
     const { data, error } = await client
       .from("couple_spaces")
       .select("cover_path")
-      .eq("id", currentSpaceId)
+      .eq("id", expectedSpace)
       .maybeSingle();
 
+    if (run !== coverRun || currentSpaceId !== expectedSpace) return;
+
     if (error) {
-      console.error("Error consultando portada:", error);
+      console.error("Error cargando portada:", error);
       return;
     }
 
     if (!data?.cover_path) {
-      $("coverPhoto").hidden = true;
-      $("photoPlaceholder").hidden = false;
+      hideCover();
       return;
     }
 
     const url = await getPrivateImageUrl(data.cover_path);
+
+    if (
+      run !== coverRun ||
+      currentSpaceId !== expectedSpace
+    ) return;
+
     if (url) displayCover(url);
   }
 
@@ -174,24 +184,28 @@
     if (!currentUser || !currentSpaceId || !file) return;
 
     if (!file.type.startsWith("image/")) {
-      return message("noteMessage", "Elige una imagen.");
+      return message("noteMessage", "Selecciona una imagen.");
     }
 
     if (file.size > MAX_IMAGE_SIZE) {
       return message(
         "noteMessage",
-        "La foto debe pesar menos de 8 MB."
+        "La fotografía debe pesar menos de 8 MB."
       );
     }
 
-    message("noteMessage", "Subiendo fotografía…");
+    const userAtStart = currentUser.id;
+    const spaceAtStart = currentSpaceId;
+
+    message("noteMessage", "Subiendo portada…");
 
     const ext = (
       file.name.split(".").pop() || "jpg"
     ).toLowerCase().replace(/[^a-z0-9]/g, "") || "jpg";
 
+    // Conserva la estructura compatible con las políticas actuales.
     const path =
-      `couple/${currentUser.id}/cover-${Date.now()}.${ext}`;
+      `couple/${userAtStart}/cover-${Date.now()}.${ext}`;
 
     const { error: uploadError } = await client.storage
       .from(BUCKET)
@@ -203,36 +217,50 @@
     if (uploadError) {
       return message(
         "noteMessage",
-        `No se pudo subir: ${uploadError.message}`
+        `Error al subir: ${uploadError.message}`
       );
     }
 
-    const { error: saveError } = await client
+    if (
+      currentUser?.id !== userAtStart ||
+      currentSpaceId !== spaceAtStart
+    ) return;
+
+    const { data: saved, error: saveError } = await client
       .from("couple_spaces")
       .update({ cover_path: path })
-      .eq("id", currentSpaceId);
+      .eq("id", spaceAtStart)
+      .select("id,cover_path")
+      .maybeSingle();
 
-    if (saveError) {
+    if (saveError || !saved) {
+      console.error("Error guardando portada:", saveError);
+
       return message(
         "noteMessage",
-        `No se pudo guardar la portada: ${saveError.message}`
+        `No se pudo guardar la portada: ${
+          saveError?.message || "No se actualizó ningún espacio."
+        }`
       );
     }
 
-    const url = await getPrivateImageUrl(path);
-    if (url) displayCover(url);
+    await loadCover();
 
-    message("noteMessage", "Fotografía actualizada. ❤️");
+    message("noteMessage", "¡Portada compartida actualizada! ❤️");
   }
 
   async function loadNotes() {
     if (!currentSpaceId) return;
 
+    const expectedSpace = currentSpaceId;
+
     const { data, error } = await client
       .from("notes")
       .select("id,title,content,created_at")
-      .eq("space_id", currentSpaceId)
+      .eq("space_id", expectedSpace)
       .order("created_at", { ascending: false });
+
+    if (currentSpaceId !== expectedSpace) return;
 
     if (error) {
       console.error("Error cargando notas:", error);
@@ -275,11 +303,6 @@
   function subscribeNotes() {
     if (!currentSpaceId) return;
 
-    if (notesChannel) {
-      client.removeChannel(notesChannel);
-      notesChannel = null;
-    }
-
     notesChannel = client
       .channel(`shared-notes-${currentSpaceId}`)
       .on(
@@ -292,21 +315,52 @@
         },
         () => loadNotes()
       )
-      .subscribe((status) => {
-        console.log("Sincronización de notas:", status);
+      .subscribe(status => {
+        console.log("Sincronización notas:", status);
       });
-            }
+  }
+
+  function subscribeSpace() {
+    if (!currentSpaceId) return;
+
+    spaceChannel = client
+      .channel(`shared-space-${currentSpaceId}`)
+      .on(
+        "postgres_changes",
+        {
+          event: "UPDATE",
+          schema: "public",
+          table: "couple_spaces",
+          filter: `id=eq.${currentSpaceId}`
+        },
+        () => loadCover()
+      )
+      .subscribe(status => {
+        console.log("Sincronización portada:", status);
+      });
+  }
+
+  async function removeChannels() {
+    const channels = [notesChannel, spaceChannel];
+
+    notesChannel = null;
+    spaceChannel = null;
+
+    for (const channel of channels) {
+      if (channel) {
+        await client.removeChannel(channel);
+      }
+    }
+}
   
   async function showSession(session) {
     const thisRun = ++sessionRun;
 
     currentUser = session?.user || null;
     currentSpaceId = null;
+    ++coverRun;
 
-    if (notesChannel) {
-      await client.removeChannel(notesChannel);
-      notesChannel = null;
-    }
+    await removeChannels();
 
     if (thisRun !== sessionRun) return;
 
@@ -314,8 +368,7 @@
     $("contentPanel").hidden = !currentUser;
 
     if (!currentUser) {
-      $("coverPhoto").hidden = true;
-      $("photoPlaceholder").hidden = false;
+      hideCover();
       $("notesList").replaceChildren();
       message("noteMessage", "");
       return;
@@ -323,7 +376,7 @@
 
     message(
       "noteMessage",
-      "Sesión iniciada. Buscando vuestro espacio compartido…"
+      "Conectando con vuestro universo…"
     );
 
     const result = await getMySpace(currentUser);
@@ -337,8 +390,8 @@
 
     currentSpaceId = result.spaceId;
 
-    console.info(
-      "Mi Universo — espacio conectado:",
+    console.log(
+      "Mi Universo conectado:",
       currentSpaceId
     );
 
@@ -351,6 +404,7 @@
     if (thisRun !== sessionRun) return;
 
     subscribeNotes();
+    subscribeSpace();
 
     message(
       "noteMessage",
@@ -358,13 +412,19 @@
     );
   }
 
-  $("photoInput").addEventListener("change", async (e) => {
-    await uploadCover(e.target.files?.[0]);
-    e.target.value = "";
+  $("photoInput").addEventListener("change", async event => {
+    try {
+      await uploadCover(event.target.files?.[0]);
+    } catch (error) {
+      console.error(error);
+      message("noteMessage", "Error inesperado al subir la portada.");
+    }
+
+    event.target.value = "";
   });
 
-  $("authForm").addEventListener("submit", async (e) => {
-    e.preventDefault();
+  $("authForm").addEventListener("submit", async event => {
+    event.preventDefault();
 
     message("authMessage", "Conectando…");
 
@@ -377,11 +437,6 @@
       message(
         "authMessage",
         `No se pudo iniciar sesión: ${error.message}`
-      );
-    } else {
-      message(
-        "authMessage",
-        "Inicio de sesión correcto. Cargando vuestro espacio…"
       );
     }
   });
@@ -403,7 +458,7 @@
       message(
         "authMessage",
         data.session
-          ? "Cuenta creada."
+          ? "Cuenta creada correctamente."
           : "Revisa tu correo para confirmar la cuenta."
       );
     }
@@ -422,13 +477,13 @@
     }
   });
 
-  $("noteForm").addEventListener("submit", async (e) => {
-    e.preventDefault();
+  $("noteForm").addEventListener("submit", async event => {
+    event.preventDefault();
 
     if (!currentUser || !currentSpaceId) {
       return message(
         "noteMessage",
-        "No estás conectado al espacio compartido. Espera a que termine la conexión."
+        "Espera a que se conecte vuestro espacio."
       );
     }
 
@@ -438,16 +493,18 @@
     if (!title || !content) {
       return message(
         "noteMessage",
-        "Completa el título y la nota."
+        "Completa el título y el contenido."
       );
     }
+
+    const spaceAtStart = currentSpaceId;
 
     message("noteMessage", "Guardando nota…");
 
     const { error } = await client
       .from("notes")
       .insert({
-        space_id: currentSpaceId,
+        space_id: spaceAtStart,
         title,
         content
       });
@@ -461,6 +518,8 @@
       );
     }
 
+    if (currentSpaceId !== spaceAtStart) return;
+
     $("noteForm").reset();
 
     message(
@@ -471,7 +530,6 @@
     await loadNotes();
   });
 
-  // Evita consultas dentro del callback interno de autenticación.
   client.auth.onAuthStateChange((_event, session) => {
     Promise.resolve().then(() => showSession(session));
   });
@@ -479,22 +537,20 @@
   client.auth.getSession()
     .then(({ data, error }) => {
       if (error) {
-        console.error("Error recuperando sesión:", error);
         message(
           "authMessage",
-          `No se pudo recuperar la sesión: ${error.message}`
+          `Error recuperando sesión: ${error.message}`
         );
         return;
       }
 
       showSession(data.session);
     })
-    .catch((error) => {
-      console.error("Error inesperado:", error);
-
+    .catch(error => {
+      console.error(error);
       message(
         "authMessage",
-        `Error recuperando sesión: ${error.message || error}`
+        `Error inesperado: ${error.message || error}`
       );
     });
 
@@ -502,10 +558,10 @@
     window.addEventListener("load", () => {
       navigator.serviceWorker
         .register("./sw.js")
-        .catch((error) => {
+        .catch(error => {
           console.error("Error Service Worker:", error);
         });
     });
   }
-})();
 
+})();
