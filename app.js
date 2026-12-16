@@ -1,6 +1,6 @@
 
 /* MI UNIVERSO ERES — APP.JS
-   VERSION: ESPACIO COMPARTIDO Y SINCRONIZADO
+   ESPACIO COMPARTIDO, SINCRONIZADO Y EDICIÓN DE NOTAS
 */
 (() => {
   "use strict";
@@ -69,6 +69,9 @@
   let sessionRun = 0;
   let coverRun = 0;
 
+  // Identifica la nota que estamos modificando.
+  let editingNoteId = null;
+
   function message(id, text) {
     const el = $(id);
     if (el) el.textContent = text || "";
@@ -112,9 +115,7 @@
       .limit(1)
       .maybeSingle();
 
-    if (error) {
-      return { spaceId: null, error };
-    }
+    if (error) return { spaceId: null, error };
 
     if (!data?.space_id) {
       return {
@@ -125,10 +126,7 @@
       };
     }
 
-    return {
-      spaceId: data.space_id,
-      error: null
-    };
+    return { spaceId: data.space_id, error: null };
   }
 
   async function getPrivateImageUrl(path) {
@@ -172,10 +170,7 @@
 
     const url = await getPrivateImageUrl(data.cover_path);
 
-    if (
-      run !== coverRun ||
-      currentSpaceId !== expectedSpace
-    ) return;
+    if (run !== coverRun || currentSpaceId !== expectedSpace) return;
 
     if (url) displayCover(url);
   }
@@ -203,7 +198,6 @@
       file.name.split(".").pop() || "jpg"
     ).toLowerCase().replace(/[^a-z0-9]/g, "") || "jpg";
 
-    // Conserva la estructura compatible con las políticas actuales.
     const path =
       `couple/${userAtStart}/cover-${Date.now()}.${ext}`;
 
@@ -245,10 +239,48 @@
     }
 
     await loadCover();
-
     message("noteMessage", "¡Portada compartida actualizada! ❤️");
   }
 
+  // Prepara el formulario para crear una nota nueva.
+  function resetNoteEditor() {
+    editingNoteId = null;
+    $("noteForm").reset();
+
+    const submit = $("noteForm").querySelector(
+      'button[type="submit"]'
+    );
+
+    if (submit) submit.textContent = "💗 Guardar nota";
+
+    const heading = $("noteForm").querySelector("h3, h2");
+
+    if (heading) heading.textContent = "Dejar una nota 💌";
+
+    const cancel = $("noteCancelDynamic");
+    if (cancel) cancel.hidden = true;
+  }
+
+  // Crea el botón para cancelar la edición sin modificar el HTML.
+  function prepareNoteEditor() {
+    if ($("noteCancelDynamic")) return;
+
+    const cancel = document.createElement("button");
+    cancel.type = "button";
+    cancel.id = "noteCancelDynamic";
+    cancel.className = "button soft";
+    cancel.textContent = "Cancelar edición";
+    cancel.hidden = true;
+
+    cancel.addEventListener("click", () => {
+      resetNoteEditor();
+      message("noteMessage", "Edición cancelada.");
+    });
+
+    $("noteForm").append(cancel);
+  }
+
+  // Carga las notas y agrega el lápiz de edición a cada una.
   async function loadNotes() {
     if (!currentSpaceId) return;
 
@@ -295,7 +327,53 @@
         ? new Date(item.created_at).toLocaleString("es-CL")
         : "";
 
-      article.append(h, p, time);
+      // Botón lápiz para modificar la nota.
+      const editButton = document.createElement("button");
+      editButton.type = "button";
+      editButton.className = "button soft small";
+      editButton.textContent = "✏️";
+      editButton.title = "Modificar esta nota";
+      editButton.setAttribute(
+        "aria-label",
+        `Editar nota: ${item.title || "Sin título"}`
+      );
+
+      editButton.addEventListener("click", () => {
+        editingNoteId = item.id;
+
+        $("noteTitle").value = item.title || "";
+        $("noteBody").value = item.content || "";
+
+        const submit = $("noteForm").querySelector(
+          'button[type="submit"]'
+        );
+
+        if (submit) submit.textContent = "💗 Guardar cambios";
+
+        const heading = $("noteForm").querySelector("h3, h2");
+
+        if (heading) heading.textContent = "Modificar nota ✏️";
+
+        $("noteCancelDynamic").hidden = false;
+
+        $("noteTitle").focus();
+
+        message(
+          "noteMessage",
+          "Modifica tu nota y pulsa Guardar cambios."
+        );
+
+        $("noteForm").scrollIntoView({
+          behavior: "smooth",
+          block: "center"
+        });
+      });
+
+      const actions = document.createElement("div");
+      actions.className = "actions";
+      actions.append(editButton);
+
+      article.append(h, p, time, actions);
       $("notesList").append(article);
     }
   }
@@ -347,18 +425,18 @@
     spaceChannel = null;
 
     for (const channel of channels) {
-      if (channel) {
-        await client.removeChannel(channel);
-      }
+      if (channel) await client.removeChannel(channel);
     }
-}
-  
+  }
+
   async function showSession(session) {
     const thisRun = ++sessionRun;
 
     currentUser = session?.user || null;
     currentSpaceId = null;
     ++coverRun;
+
+    resetNoteEditor();
 
     await removeChannels();
 
@@ -374,10 +452,7 @@
       return;
     }
 
-    message(
-      "noteMessage",
-      "Conectando con vuestro universo…"
-    );
+    message("noteMessage", "Conectando con vuestro universo…");
 
     const result = await getMySpace(currentUser);
 
@@ -390,10 +465,7 @@
 
     currentSpaceId = result.spaceId;
 
-    console.log(
-      "Mi Universo conectado:",
-      currentSpaceId
-    );
+    console.log("Mi Universo conectado:", currentSpaceId);
 
     await loadCover();
 
@@ -406,10 +478,7 @@
     subscribeNotes();
     subscribeSpace();
 
-    message(
-      "noteMessage",
-      "Conectados a Nuestro Universo ❤️"
-    );
+    message("noteMessage", "Conectados a Nuestro Universo ❤️");
   }
 
   $("photoInput").addEventListener("change", async event => {
@@ -437,6 +506,166 @@
       message(
         "authMessage",
         `No se pudo iniciar sesión: ${error.message}`
+      );
+    }
+  });
+
+  $("signupBtn").addEventListener("click", async () => {
+    message("authMessage", "Creando cuenta…");
+
+    const { data, error } = await client.auth.signUp({
+      email: $("email").value.trim(),
+      password: $("password").value
+    });
+
+    if (error) {
+      message("authMessage", `No se pudo crear la cuenta: ${error.message}`);
+    } else {
+      message(
+        "authMessage",
+        data.session
+          ? "Cuenta creada correctamente."
+          : "Revisa tu correo para confirmar la cuenta."
+      );
+    }
+  });
+
+  $("logoutBtn").addEventListener("click", async () => {
+    message("noteMessage", "Cerrando sesión…");
+
+    const { error } = await client.auth.signOut();
+
+    if (error) {
+      message(
+        "noteMessage",
+        `No se pudo cerrar sesión: ${error.message}`
+      );
+    }
+  });
+
+  prepareNoteEditor();
+
+  // Guarda una nota nueva o actualiza una existente.
+  $("noteForm").addEventListener("submit", async event => {
+    event.preventDefault();
+
+    if (!currentUser || !currentSpaceId) {
+      return message(
+        "noteMessage",
+        "Espera a que se conecte vuestro espacio."
+      );
+    }
+
+    const title = $("noteTitle").value.trim();
+    const content = $("noteBody").value.trim();
+
+    if (!title || !content) {
+      return message(
+        "noteMessage",
+        "Completa el título y el contenido."
+      );
+    }
+
+    const spaceAtStart = currentSpaceId;
+    const noteAtStart = editingNoteId;
+
+    message(
+      "noteMessage",
+      noteAtStart ? "Actualizando nota…" : "Guardando nota…"
+    );
+
+    let error;
+    let saved;
+
+    if (noteAtStart) {
+      const result = await client
+        .from("notes")
+        .update({ title, content })
+        .eq("id", noteAtStart)
+        .eq("space_id", spaceAtStart)
+        .select("id")
+        .maybeSingle();
+
+      error = result.error;
+      saved = result.data;
+    } else {
+      const result = await client
+        .from("notes")
+        .insert({
+          space_id: spaceAtStart,
+          title,
+          content
+        });
+
+      error = result.error;
+    }
+
+    if (error) {
+      console.error("Error guardando nota:", error);
+
+      return message(
+        "noteMessage",
+        `No se pudo guardar: ${error.message}`
+      );
+    }
+
+    if (currentSpaceId !== spaceAtStart) return;
+
+    if (noteAtStart && !saved) {
+      return message(
+        "noteMessage",
+        "No se pudo actualizar la nota. Revisa los permisos de edición en Supabase."
+      );
+    }
+
+    resetNoteEditor();
+
+    message(
+      "noteMessage",
+      noteAtStart
+        ? "¡Nota actualizada correctamente! ❤️"
+        : "¡Nota compartida guardada! 💗"
+    );
+
+    await loadNotes();
+  });
+
+  client.auth.onAuthStateChange((_event, session) => {
+    Promise.resolve().then(() => showSession(session));
+  });
+
+  client.auth.getSession()
+    .then(({ data, error }) => {
+      if (error) {
+        message(
+          "authMessage",
+          `Error recuperando sesión: ${error.message}`
+        );
+        return;
+      }
+
+      showSession(data.session);
+    })
+    .catch(error => {
+      console.error(error);
+      message(
+        "authMessage",
+        `Error inesperado: ${error.message || error}`
+      );
+    });
+
+  if ("serviceWorker" in navigator) {
+    window.addEventListener("load", () => {
+      navigator.serviceWorker
+        .register("./sw.js")
+        .catch(error => {
+          console.error("Error Service Worker:", error);
+        });
+    });
+  }
+
+})();
+niciar sesión: ${error.message}`
       );
     }
   });
