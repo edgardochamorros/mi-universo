@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#f8dce8">
+  <meta name="description" content="Nuestro pequeño universo: recuerdos, notas y momentos juntos.">
+  <link rel="manifest" href="./manifest.json">
+  <link rel="icon" href="./icon.svg" type="image/svg+xml">
+  <title>Mi Universo Eres ❤️</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <main class="app-shell">
+    <header class="hero">
+      <div class="photo-wrap">
+        <img id="coverPhoto" alt="Nuestra fotografía" hidden>
+        <div id="photoPlaceholder" class="photo-placeholder">
+          <span class="camera">♡</span>
+          <strong>Nuestra fotografía</strong>
+          <small>Este espacio es para una foto de los dos</small>
+        </div>
+        <label class="change-photo" for="photoInput">Cambiar nuestra foto</label>
+        <input id="photoInput" type="file" accept="image/*" hidden>
+      </div>
+      <p class="eyebrow">NUESTRO PEQUEÑO MUNDO</p>
+      <h1>Mi Universo Eres <span>♥</span></h1>
+      <p class="subtitle">Tú y yo, nuestra historia.</p>
+      <section class="counter-card" aria-live="polite">
+        <p>Nuestra historia comenzó hace</p>
+        <div><strong id="daysCount">—</strong><span>días</span></div>
+        <small>Desde el 25 de abril de 2026</small>
+        <p class="quote">Y cada día te volvería a elegir.</p>
+      </section>
+    </header>
+
+    <section id="authPanel" class="panel auth-panel">
+      <h2>Entrar a nuestro universo</h2>
+      <p>Inicia sesión o crea una cuenta para guardar y compartir sus recuerdos.</p>
+      <form id="authForm">
+        <input id="email" type="email" placeholder="Correo electrónico" autocomplete="email" required>
+        <input id="password" type="password" placeholder="Contraseña (mínimo 6 caracteres)" autocomplete="current-password" minlength="6" required>
+        <div class="button-row">
+          <button type="submit">Iniciar sesión</button>
+          <button type="button" class="secondary" id="signupBtn">Crear cuenta</button>
+        </div>
+      </form>
+      <p id="authMessage" class="message" role="status"></p>
+    </section>
+
+    <section id="contentPanel" hidden>
+      <div class="welcome-row">
+        <div><span class="eyebrow">BIENVENIDOS</span><h2>Nuestros recuerdos</h2></div>
+        <button id="logoutBtn" class="secondary small">Salir</button>
+      </div>
+      <section class="panel">
+        <h3>Dejar una nota 💌</h3>
+        <form id="noteForm">
+          <input id="noteTitle" maxlength="90" placeholder="Título de la nota" required>
+          <textarea id="noteBody" maxlength="3000" rows="4" placeholder="Escribe algo que quieras guardar..." required></textarea>
+          <button type="submit">Guardar nota</button>
+        </form>
+        <p id="noteMessage" class="message" role="status"></p>
+      </section>
+      <section class="notes-section">
+        <h3>Sus notas</h3>
+        <div id="notesList" class="notes-list"><p class="muted">Conecta tu cuenta para ver sus notas.</p></div>
+      </section>
+    </section>
+    <footer>Hecho con cariño, para ustedes dos. ♡</footer>
+  </main>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="./config.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>
