@@ -155,7 +155,7 @@
   function musicEmbedUrl(raw) {
     try {
       const u = new URL(raw);
-      const host = u.hostname.replace(/^www\\./, "").toLowerCase();
+      const host = u.hostname.replace(/^www\./, "").toLowerCase();
       if (host === "youtu.be") {
         const id = u.pathname.split("/").filter(Boolean)[0];
         return id ? `https://www.youtube-nocookie.com/embed/${encodeURIComponent(id)}` : "";
@@ -163,11 +163,11 @@
       if (host === "youtube.com" || host === "m.youtube.com" || host === "music.youtube.com") {
         const id = u.searchParams.get("v");
         if (id) return `https://www.youtube-nocookie.com/embed/${encodeURIComponent(id)}`;
-        const match = u.pathname.match(/^\\/(?:embed|shorts)\\/([^/?]+)/);
+        const match = u.pathname.match(/^\/(?:embed|shorts)\/([^/?]+)/);
         return match ? `https://www.youtube-nocookie.com/embed/${encodeURIComponent(match[1])}` : "";
       }
       if (host === "open.spotify.com") {
-        const match = u.pathname.match(/^\\/(track|album|playlist|episode|show)\\/([^/?]+)/);
+        const match = u.pathname.match(/^\/(track|album|playlist|episode|show)\/([^/?]+)/);
         return match ? `https://open.spotify.com/embed/${match[1]}/${encodeURIComponent(match[2])}` : "";
       }
       return "";
@@ -209,7 +209,7 @@
     const raw = $("musicUrl")?.value.trim() || "";
     let url;
     try { url = new URL(raw); } catch (_) { message("musicMessage", "Pega un enlace válido.", true); return; }
-    const host = url.hostname.replace(/^www\\./, "").toLowerCase();
+    const host = url.hostname.replace(/^www\./, "").toLowerCase();
     if (!["open.spotify.com", "youtube.com", "m.youtube.com", "music.youtube.com", "youtu.be"].includes(host)) {
       message("musicMessage", "Por ahora acepta enlaces de Spotify, YouTube o YouTube Music.", true);
       return;
