@@ -12,3 +12,13 @@ button{border:0;border-radius:14px;background:#c04d83;color:white;font:600 14px 
 
 /* Reproductores de la sección Nuestra música */
 .mu-music-frame{display:block;width:100%;height:152px;border:0;border-radius:14px;margin:12px 0;background:#f8e7ef}.mu-card a{color:#b34e7d;font-weight:600;text-decoration:none}.mu-card a:hover{text-decoration:underline}
+
+
+/* Mejora de contraste: títulos visibles en todas las secciones y tarjetas */
+h1, h2, h3, h4,
+.panel h2, .panel h3, .notes-section h3,
+.welcome-row h2, .note h4,
+.mu-section h2, .mu-card h3 {
+  color: #e83e8c !important;
+  text-shadow: 0 1px 5px rgba(184, 24, 96, 0.18);
+}
