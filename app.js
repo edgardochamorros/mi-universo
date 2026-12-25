@@ -8,6 +8,10 @@
   const BUCKET = "Imagenes";
   const SIGNED_URL_SECONDS = 3600;
   const MAX_IMAGE_SIZE = 8 * 1024 * 1024;
+  const COVER_PREFIX = "[[MI_UNIVERSO_PORTADA]] ";
+  let coverSlides = [];
+  let coverSlideIndex = 0;
+  let coverTimer = null;
 
   const $ = (id) => document.getElementById(id);
   const client = (window.supabase?.createClient && window.SUPABASE_URL && window.SUPABASE_ANON_KEY)
@@ -348,27 +352,58 @@
     return data.signedUrl;
   }
 
+  function renderCoverSlide(index) {
+    const img = $("coverPhoto");
+    const placeholder = $("photoPlaceholder");
+    const dots = $("coverDots");
+    if (!img || !coverSlides.length) {
+      if (img) { img.removeAttribute("src"); setVisible(img, false); }
+      setVisible(placeholder, true);
+      if (dots) dots.innerHTML = "";
+      return;
+    }
+    coverSlideIndex = (index + coverSlides.length) % coverSlides.length;
+    img.classList.add("cover-fade");
+    img.onload = () => img.classList.remove("cover-fade");
+    img.src = coverSlides[coverSlideIndex].url;
+    setVisible(img, true);
+    setVisible(placeholder, false);
+    if (dots) dots.innerHTML = coverSlides.map((slide, i) =>
+      '<button type="button" class="cover-dot' + (i === coverSlideIndex ? ' active' : '') +
+      '" data-cover-index="' + i + '" aria-label="Ver fotografía ' + (i + 1) + '"></button>'
+    ).join("");
+  }
+
   async function loadCover() {
     const img = $("coverPhoto");
     const placeholder = $("photoPlaceholder");
     if (!img || !currentSpace) return;
-
-    if (!currentSpace.cover_path) {
-      img.removeAttribute("src");
-      setVisible(img, false);
-      setVisible(placeholder, true);
-      return;
-    }
-
+    if (coverTimer) clearInterval(coverTimer);
+    coverSlides = [];
     try {
-      const url = await signedImageUrl(currentSpace.cover_path);
-      img.src = url;
-      setVisible(img, true);
-      setVisible(placeholder, false);
+      if (currentSpace.cover_path) {
+        coverSlides.push({url: await signedImageUrl(currentSpace.cover_path)});
+      }
+      const {data, error} = await client.from("memories")
+        .select("id, title, image_url, created_at")
+        .eq("space_id", currentSpace.id)
+        .like("title", COVER_PREFIX + "%")
+        .order("created_at", {ascending:true});
+      if (error) throw error;
+      for (const photo of (data || [])) {
+        if (!photo.image_url || photo.image_url === currentSpace.cover_path) continue;
+        try { coverSlides.push({url: await signedImageUrl(photo.image_url)}); }
+        catch (err) { console.warn("No se pudo cargar una foto de portada:", err); }
+      }
+      renderCoverSlide(0);
+      if (coverSlides.length > 1) coverTimer = setInterval(() => renderCoverSlide(coverSlideIndex + 1), 5000);
     } catch (err) {
-      console.error("No se pudo cargar la portada:", err);
-      setVisible(img, false);
-      setVisible(placeholder, true);
+      console.error("No se pudo cargar el carrusel:", err);
+      if (!coverSlides.length) {
+        img.removeAttribute("src");
+        setVisible(img, false);
+        setVisible(placeholder, true);
+      }
     }
   }
 
@@ -385,21 +420,30 @@
     return path;
   }
 
-  async function changeCover(file) {
-    if (!file || !currentSpace) return;
+  async function changeCover(files) {
+    const selected = Array.from(files || []);
+    if (!selected.length || !currentSpace || busy) return;
     setBusy(true);
+    message("authMessage", "Agregando fotografías a nuestra portada...");
+    let added = 0;
     try {
-      const path = await uploadImage(file, "covers");
-      const { error } = await client.from("couple_spaces")
-        .update({ cover_path: path })
-        .eq("id", currentSpace.id);
-      if (error) throw error;
-      currentSpace.cover_path = path;
+      for (const file of selected) {
+        const path = await uploadImage(file, "covers");
+        const {error} = await client.from("memories").insert({
+          space_id: currentSpace.id,
+          title: COVER_PREFIX + file.name.slice(0, 90),
+          content: "",
+          image_url: path
+        });
+        if (error) throw error;
+        added++;
+      }
       await loadCover();
-      message("authMessage", "Portada compartida actualizada ❤️");
+      message("authMessage", added === 1 ? "Fotografía agregada al carrusel ❤️" : added + " fotografías agregadas al carrusel ❤️");
     } catch (err) {
       console.error(err);
-      message("authMessage", err.message || "No se pudo cambiar la portada.", true);
+      message("authMessage", (added ? "Se agregaron " + added + ". " : "") + (err.message || "No se pudieron agregar todas las fotografías."), true);
+      await loadCover();
     } finally {
       if ($("photoInput")) $("photoInput").value = "";
       setBusy(false);
@@ -485,12 +529,13 @@
       .order("created_at", { ascending: false });
 
     if (error) throw error;
-    if (!data?.length) {
+    const visibleMemories = (data || []).filter((memory) => !String(memory.title || "").startsWith(COVER_PREFIX));
+    if (!visibleMemories.length) {
       list.innerHTML = '<p class="mu-empty">Aquí aparecerán sus fotografías y momentos especiales. ✨</p>';
       return;
     }
 
-    const cards = await Promise.all(data.map(async (memory) => {
+    const cards = await Promise.all(visibleMemories.map(async (memory) => {
       let image = "";
       if (memory.image_url) {
         try { image = await signedImageUrl(memory.image_url); }
@@ -746,7 +791,11 @@
     $("musicForm")?.addEventListener("submit", saveSong);
     $("musicList")?.addEventListener("click", onListClick);
     $("cancelMemoryEdit")?.addEventListener("click", resetMemoryForm);
-    $("photoInput")?.addEventListener("change", (event) => changeCover(event.target.files?.[0]));
+    $("photoInput")?.addEventListener("change", (event) => changeCover(event.target.files));
+    $("coverDots")?.addEventListener("click", (event) => {
+      const dot = event.target.closest("[data-cover-index]");
+      if (dot) renderCoverSlide(Number(dot.dataset.coverIndex));
+    });
 
     $("memoryDate").value = new Date().toISOString().slice(0, 10);
 
