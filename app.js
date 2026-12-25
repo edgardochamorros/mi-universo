@@ -382,7 +382,7 @@
     coverSlides = [];
     try {
       if (currentSpace.cover_path) {
-        coverSlides.push({url: await signedImageUrl(currentSpace.cover_path)});
+        coverSlides.push({legacy: true, path: currentSpace.cover_path, url: await signedImageUrl(currentSpace.cover_path)});
       }
       const {data, error} = await client.from("memories")
         .select("id, title, image_url, created_at")
@@ -392,7 +392,7 @@
       if (error) throw error;
       for (const photo of (data || [])) {
         if (!photo.image_url || photo.image_url === currentSpace.cover_path) continue;
-        try { coverSlides.push({url: await signedImageUrl(photo.image_url)}); }
+        try { coverSlides.push({id: photo.id, path: photo.image_url, url: await signedImageUrl(photo.image_url)}); }
         catch (err) { console.warn("No se pudo cargar una foto de portada:", err); }
       }
       renderCoverSlide(0);
@@ -404,6 +404,37 @@
         setVisible(img, false);
         setVisible(placeholder, true);
       }
+    }
+  }
+
+  async function removeCurrentCoverPhoto() {
+    if (!currentSpace || !coverSlides.length || busy) return;
+    const selected = coverSlides[coverSlideIndex];
+    if (!confirm("¿Quieres quitar esta fotografía de la portada?")) return;
+    setBusy(true);
+    try {
+      if (selected.legacy) {
+        const {error} = await client.from("couple_spaces")
+          .update({cover_path: null}).eq("id", currentSpace.id);
+        if (error) throw error;
+        currentSpace.cover_path = null;
+      } else {
+        const {error} = await client.from("memories").delete()
+          .eq("id", selected.id).eq("space_id", currentSpace.id);
+        if (error) throw error;
+      }
+      if (selected.path) {
+        const {error: storageError} = await client.storage.from(BUCKET).remove([selected.path]);
+        if (storageError) console.warn("No se pudo borrar el archivo de almacenamiento:", storageError);
+      }
+      await loadCover();
+      message("authMessage", "Fotografía quitada de la portada ❤️");
+    } catch (err) {
+      console.error(err);
+      message("authMessage", err.message || "No se pudo quitar la fotografía.", true);
+    } finally {
+      setBusy(false);
+      setVisible($("coverOptionsMenu"), false);
     }
   }
 
@@ -792,6 +823,12 @@
     $("musicList")?.addEventListener("click", onListClick);
     $("cancelMemoryEdit")?.addEventListener("click", resetMemoryForm);
     $("photoInput")?.addEventListener("change", (event) => changeCover(event.target.files));
+    $("coverMenuToggle")?.addEventListener("click", () => setVisible($("coverOptionsMenu"), $("coverOptionsMenu")?.hidden));
+    $("coverAddPhotos")?.addEventListener("click", () => { setVisible($("coverOptionsMenu"), false); $("photoInput")?.click(); });
+    $("coverRemovePhoto")?.addEventListener("click", removeCurrentCoverPhoto);
+    document.addEventListener("click", (event) => {
+      if (!event.target.closest(".cover-menu-wrap")) setVisible($("coverOptionsMenu"), false);
+    });
     $("coverDots")?.addEventListener("click", (event) => {
       const dot = event.target.closest("[data-cover-index]");
       if (dot) renderCoverSlide(Number(dot.dataset.coverIndex));
