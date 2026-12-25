@@ -823,11 +823,22 @@
     $("musicList")?.addEventListener("click", onListClick);
     $("cancelMemoryEdit")?.addEventListener("click", resetMemoryForm);
     $("photoInput")?.addEventListener("change", (event) => changeCover(event.target.files));
-    $("coverMenuToggle")?.addEventListener("click", () => setVisible($("coverOptionsMenu"), $("coverOptionsMenu")?.hidden));
-    $("coverAddPhotos")?.addEventListener("click", () => { setVisible($("coverOptionsMenu"), false); $("photoInput")?.click(); });
+    $("coverMenuToggle")?.addEventListener("click", () => {
+      const opening = $("coverOptionsMenu")?.hidden;
+      setVisible($("coverOptionsMenu"), opening);
+      $("coverMenuToggle")?.setAttribute("aria-expanded", String(Boolean(opening)));
+    });
+    $("coverAddPhotos")?.addEventListener("click", () => {
+      setVisible($("coverOptionsMenu"), false);
+      $("coverMenuToggle")?.setAttribute("aria-expanded", "false");
+      $("photoInput")?.click();
+    });
     $("coverRemovePhoto")?.addEventListener("click", removeCurrentCoverPhoto);
     document.addEventListener("click", (event) => {
-      if (!event.target.closest(".cover-menu-wrap")) setVisible($("coverOptionsMenu"), false);
+      if (!event.target.closest(".cover-menu-wrap")) {
+        setVisible($("coverOptionsMenu"), false);
+        $("coverMenuToggle")?.setAttribute("aria-expanded", "false");
+      }
     });
     $("coverDots")?.addEventListener("click", (event) => {
       const dot = event.target.closest("[data-cover-index]");
