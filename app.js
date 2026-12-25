@@ -550,7 +550,7 @@
       const { error } = await client.from(table).delete()
         .eq("id", id).eq("space_id", currentSpace.id);
       if (error) throw error;
-      if (table === "notes") await loadNotes();
+      if (table === "notes") { await loadNotes(); await loadSongs(); }
       else if (table === "memories") await loadMemories();
       else await loadSongs();
     } catch (err) {
