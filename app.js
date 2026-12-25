@@ -150,6 +150,44 @@
     else $("contentPanel")?.appendChild(section);
   }
 
+
+  function setupSectionMenu() {
+    const content = $("contentPanel");
+    if (!content || $("sectionMenu")) return;
+    const nav = document.createElement("nav");
+    nav.id = "sectionMenu";
+    nav.className = "mu-menu";
+    nav.setAttribute("aria-label", "Secciones de nuestro universo");
+    nav.innerHTML = `
+      <button type="button" class="mu-menu-item is-active" data-section="notesSection"><span>💌</span><strong>Nuestras notas</strong><small>Mensajes y cartas</small></button>
+      <button type="button" class="mu-menu-item" data-section="memoriesSection"><span>📸</span><strong>Nuestros recuerdos</strong><small>Fotos y momentos</small></button>
+      <button type="button" class="mu-menu-item" data-section="musicSection"><span>🎶</span><strong>Nuestra música</strong><small>Canciones especiales</small></button>
+    `;
+    const welcome = content.querySelector(".welcome-row");
+    if (welcome) welcome.insertAdjacentElement("afterend", nav);
+    const notes = $("notesList")?.closest("section") || $("notesList")?.parentElement;
+    if (notes) { notes.id = "notesSection"; notes.classList.add("mu-section"); }
+    const memories = $("memoriesSection");
+    const music = $("musicSection");
+    [notes, memories, music].forEach((el) => { if (el) el.hidden = true; });
+    if (notes) notes.hidden = false;
+    nav.addEventListener("click", (event) => {
+      const item = event.target.closest("button[data-section]");
+      if (!item) return;
+      const targetId = item.dataset.section;
+      [ $("notesSection"), $("memoriesSection"), $("musicSection") ].forEach((el) => {
+        if (el) el.hidden = el.id !== targetId;
+      });
+      nav.querySelectorAll(".mu-menu-item").forEach((button) => {
+        const active = button === item;
+        button.classList.toggle("is-active", active);
+        button.setAttribute("aria-current", active ? "page" : "false");
+      });
+      const section = $(targetId);
+      if (section) section.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+  }
+
   const MUSIC_PREFIX = "[[MI_UNIVERSO_CANCION]] ";
 
   function musicEmbedUrl(raw) {
@@ -609,6 +647,7 @@
     ensureNotesSection();
     ensureMemoriesArea();
     ensureMusicArea();
+    setupSectionMenu();
 
     const days = Math.max(0, Math.floor((Date.now() - new Date(`${START_DATE}T00:00:00`).getTime()) / 86400000));
     if ($("daysCount")) $("daysCount").textContent = String(days);
@@ -669,8 +708,7 @@
     });
 
     $("noteForm")?.addEventListener("submit", saveNote);
-    $("notesList")?.addEventListener("click", onListClick);
-    $("memoriesList")?.addEventListener("click", onListClick);
+    document.addEventListener("click", onListClick);
     $("memoryForm")?.addEventListener("submit", saveMemory);
     $("musicForm")?.addEventListener("submit", saveSong);
     $("musicList")?.addEventListener("click", onListClick);
