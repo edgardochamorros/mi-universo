@@ -94,6 +94,15 @@
       .mu-empty{opacity:.7;text-align:center;padding:14px}
       .mu-editbox{margin-top:12px;padding-top:12px;border-top:1px solid rgba(231,170,196,.2)}
       .mu-small{font-size:.88em;opacity:.8}
+      .mu-icon-menu{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:20px 0 26px}
+      .mu-icon-card{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;min-width:0;min-height:150px;padding:16px 8px;border:1px solid #f0bfd3;border-radius:22px;background:linear-gradient(155deg,#fffafd,#fbe5ef);color:#984568;box-shadow:0 9px 24px rgba(163,68,112,.10);cursor:pointer}
+      .mu-icon-card .mu-icon-circle{display:grid;place-items:center;width:68px;height:68px;border-radius:50%;background:linear-gradient(145deg,#ffeaf2,#f5c7db);box-shadow:inset 0 0 0 1px #edb5ce,0 5px 15px rgba(180,75,125,.15);font-size:32px}
+      .mu-icon-card strong{font-size:13px;text-align:center;line-height:1.2;color:#d83e86}
+      .mu-icon-card small{font-size:10px;text-align:center;color:#9c6a81;line-height:1.2}
+      .mu-page{margin-top:14px}
+      .mu-page-title{margin:16px 0;color:#e83e8c;font-family:"Playfair Display",serif}
+      .mu-back-button{display:inline-flex;align-items:center;gap:8px;padding:10px 15px;border:1px solid #edbfd2;border-radius:999px;background:#fff5f9;color:#a34470;font-size:13px}
+      @media(max-width:420px){.mu-icon-menu{gap:8px}.mu-icon-card{min-height:130px;padding:12px 5px}.mu-icon-card .mu-icon-circle{width:58px;height:58px;font-size:28px}.mu-icon-card strong{font-size:11px}.mu-icon-card small{font-size:9px}}
       .mu-hidden{display:none!important}
     `;
     document.head.appendChild(style);
@@ -158,35 +167,57 @@
     if (!content || $("sectionMenu")) return;
     const nav = document.createElement("nav");
     nav.id = "sectionMenu";
-    nav.className = "mu-menu";
+    nav.className = "mu-icon-menu";
     nav.setAttribute("aria-label", "Secciones de nuestro universo");
-    nav.innerHTML = `
-      <button type="button" class="mu-menu-item is-active" data-section="notesSection"><span>💌</span><strong>Nuestras notas</strong><small>Mensajes y cartas</small></button>
-      <button type="button" class="mu-menu-item" data-section="memoriesSection"><span>📸</span><strong>Nuestros recuerdos</strong><small>Fotos y momentos</small></button>
-      <button type="button" class="mu-menu-item" data-section="musicSection"><span>🎶</span><strong>Nuestra música</strong><small>Canciones especiales</small></button>
-    `;
+    nav.innerHTML =
+      '<button type="button" class="mu-icon-card" data-page="notesPage"><span class="mu-icon-circle">💌</span><strong>Nuestras notas</strong><small>Mensajes y cartas</small></button>' +
+      '<button type="button" class="mu-icon-card" data-page="memoriesPage"><span class="mu-icon-circle">📸</span><strong>Nuestros recuerdos</strong><small>Fotos y momentos</small></button>' +
+      '<button type="button" class="mu-icon-card" data-page="musicPage"><span class="mu-icon-circle">🎶</span><strong>Nuestra música</strong><small>Canciones especiales</small></button>';
     const welcome = content.querySelector(".welcome-row");
     if (welcome) welcome.insertAdjacentElement("afterend", nav);
-    const notes = $("notesList")?.closest("section") || $("notesList")?.parentElement;
-    if (notes) { notes.id = "notesSection"; notes.classList.add("mu-section"); }
+    else content.prepend(nav);
+
+    const noteFormPanel = $("noteForm")?.closest(".panel");
+    const notesSection = $("notesList")?.closest("section") || $("notesList")?.parentElement;
     const memories = $("memoriesSection");
     const music = $("musicSection");
-    [notes, memories, music].forEach((el) => { if (el) el.hidden = true; });
-    if (notes) notes.hidden = false;
+    const makePage = (id, title) => {
+      const page = document.createElement("section");
+      page.id = id;
+      page.className = "mu-page";
+      page.hidden = true;
+      page.innerHTML = '<button type="button" class="mu-back-button" data-back>‹ Volver a nuestro universo</button><h2 class="mu-page-title">' + title + '</h2>';
+      return page;
+    };
+    const notesPage = makePage("notesPage", "Nuestras notas 💌");
+    if (noteFormPanel) notesPage.appendChild(noteFormPanel);
+    if (notesSection) {
+      notesSection.id = "notesSection";
+      notesSection.classList.add("mu-section");
+      notesPage.appendChild(notesSection);
+    }
+    content.insertBefore(notesPage, nav.nextSibling);
+    const memoriesPage = makePage("memoriesPage", "Nuestros recuerdos 📸");
+    if (memories) memoriesPage.appendChild(memories);
+    content.insertBefore(memoriesPage, notesPage.nextSibling);
+    const musicPage = makePage("musicPage", "Nuestra música 🎶");
+    if (music) musicPage.appendChild(music);
+    content.insertBefore(musicPage, memoriesPage.nextSibling);
+
     nav.addEventListener("click", (event) => {
-      const item = event.target.closest("button[data-section]");
-      if (!item) return;
-      const targetId = item.dataset.section;
-      [ $("notesSection"), $("memoriesSection"), $("musicSection") ].forEach((el) => {
-        if (el) el.hidden = el.id !== targetId;
-      });
-      nav.querySelectorAll(".mu-menu-item").forEach((button) => {
-        const active = button === item;
-        button.classList.toggle("is-active", active);
-        button.setAttribute("aria-current", active ? "page" : "false");
-      });
-      const section = $(targetId);
-      if (section) section.scrollIntoView({ behavior: "smooth", block: "start" });
+      const button = event.target.closest("button[data-page]");
+      if (!button) return;
+      nav.hidden = true;
+      if (welcome) welcome.hidden = true;
+      [notesPage, memoriesPage, musicPage].forEach((page) => { page.hidden = page.id !== button.dataset.page; });
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    });
+    content.addEventListener("click", (event) => {
+      if (!event.target.closest("button[data-back]")) return;
+      [notesPage, memoriesPage, musicPage].forEach((page) => { page.hidden = true; });
+      nav.hidden = false;
+      if (welcome) welcome.hidden = false;
+      window.scrollTo({ top: 0, behavior: "smooth" });
     });
   }
 
