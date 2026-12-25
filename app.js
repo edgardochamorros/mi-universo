@@ -129,6 +129,113 @@
     return section;
   }
 
+  function ensureMusicArea() {
+    if ($("musicSection")) return;
+    const section = document.createElement("section");
+    section.id = "musicSection";
+    section.className = "mu-section";
+    section.innerHTML = `
+      <h2>Nuestra música 🎶</h2>
+      <p class="mu-small">Guarden las canciones que forman parte de su historia. Pueden pegar enlaces de Spotify, YouTube o YouTube Music.</p>
+      <form id="musicForm" class="mu-form">
+        <input id="musicTitle" maxlength="120" placeholder="Nombre de la canción" required>
+        <input id="musicUrl" type="url" inputmode="url" placeholder="Pega aquí el enlace de la canción" required>
+        <div class="mu-actions"><button class="mu-btn" type="submit">💗 Agregar canción</button></div>
+        <p id="musicMessage" class="mu-small" aria-live="polite"></p>
+      </form>
+      <div id="musicList" class="mu-list"><p class="mu-empty">Todavía no agregan canciones.</p></div>
+    `;
+    const memories = $("memoriesSection");
+    if (memories?.parentElement) memories.parentElement.insertBefore(section, memories.nextSibling);
+    else $("contentPanel")?.appendChild(section);
+  }
+
+  const MUSIC_PREFIX = "[[MI_UNIVERSO_CANCION]] ";
+
+  function musicEmbedUrl(raw) {
+    try {
+      const u = new URL(raw);
+      const host = u.hostname.replace(/^www\\./, "").toLowerCase();
+      if (host === "youtu.be") {
+        const id = u.pathname.split("/").filter(Boolean)[0];
+        return id ? `https://www.youtube-nocookie.com/embed/${encodeURIComponent(id)}` : "";
+      }
+      if (host === "youtube.com" || host === "m.youtube.com" || host === "music.youtube.com") {
+        const id = u.searchParams.get("v");
+        if (id) return `https://www.youtube-nocookie.com/embed/${encodeURIComponent(id)}`;
+        const match = u.pathname.match(/^\\/(?:embed|shorts)\\/([^/?]+)/);
+        return match ? `https://www.youtube-nocookie.com/embed/${encodeURIComponent(match[1])}` : "";
+      }
+      if (host === "open.spotify.com") {
+        const match = u.pathname.match(/^\\/(track|album|playlist|episode|show)\\/([^/?]+)/);
+        return match ? `https://open.spotify.com/embed/${match[1]}/${encodeURIComponent(match[2])}` : "";
+      }
+      return "";
+    } catch (_) { return ""; }
+  }
+
+  async function loadSongs() {
+    const list = $("musicList");
+    if (!list || !currentSpace) return;
+    const { data, error } = await client.from("notes")
+      .select("id, title, content, created_at")
+      .eq("space_id", currentSpace.id)
+      .like("title", MUSIC_PREFIX + "%")
+      .order("created_at", { ascending: false });
+    if (error) throw error;
+    if (!data?.length) {
+      list.innerHTML = '<p class="mu-empty">Todavía no agregan canciones. 💗</p>';
+      return;
+    }
+    list.innerHTML = data.map((song) => {
+      const title = (song.title || "").slice(MUSIC_PREFIX.length);
+      const url = song.content || "";
+      const embed = musicEmbedUrl(url);
+      return `
+        <article class="mu-card">
+          <h3>♫ ${escapeHtml(title)}</h3>
+          ${embed ? `<iframe class="mu-music-frame" src="${escapeHtml(embed)}" title="${escapeHtml(title)}" loading="lazy" allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture" referrerpolicy="strict-origin-when-cross-origin"></iframe>` : ""}
+          <p class="mu-small"><a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">Abrir canción ↗</a></p>
+          <div class="mu-actions"><button class="mu-btn danger" type="button" data-action="delete-song" data-id="${escapeHtml(song.id)}">Quitar canción</button></div>
+        </article>
+      `;
+    }).join("");
+  }
+
+  async function saveSong(event) {
+    event.preventDefault();
+    if (!currentSpace || busy) return;
+    const title = $("musicTitle")?.value.trim() || "";
+    const raw = $("musicUrl")?.value.trim() || "";
+    let url;
+    try { url = new URL(raw); } catch (_) { message("musicMessage", "Pega un enlace válido.", true); return; }
+    const host = url.hostname.replace(/^www\\./, "").toLowerCase();
+    if (!["open.spotify.com", "youtube.com", "m.youtube.com", "music.youtube.com", "youtu.be"].includes(host)) {
+      message("musicMessage", "Por ahora acepta enlaces de Spotify, YouTube o YouTube Music.", true);
+      return;
+    }
+    if (!musicEmbedUrl(raw)) {
+      message("musicMessage", "No pude reconocer ese enlace. Usa el enlace directo de una canción, álbum o lista.", true);
+      return;
+    }
+    setBusy(true);
+    message("musicMessage", "Guardando canción...");
+    try {
+      const { error } = await client.from("notes").insert({
+        space_id: currentSpace.id,
+        title: MUSIC_PREFIX + title,
+        content: raw
+      });
+      if (error) throw error;
+      $("musicForm").reset();
+      message("musicMessage", "Canción agregada a su universo ❤️");
+      await loadSongs();
+    } catch (err) {
+      console.error(err);
+      message("musicMessage", err.message || "No se pudo guardar la canción.", true);
+    } finally { setBusy(false); }
+  }
+
   function ensureNotesSection() {
     const list = $("notesList");
     if (!list) return;
@@ -239,12 +346,13 @@
       .order("created_at", { ascending: false });
 
     if (error) throw error;
-    if (!data?.length) {
+    const visibleNotes = (data || []).filter((note) => !String(note.title || "").startsWith(MUSIC_PREFIX));
+    if (!visibleNotes.length) {
       list.innerHTML = '<p class="mu-empty">Todavía no hay notas. ¡Escriban la primera! 💌</p>';
       return;
     }
 
-    list.innerHTML = data.map((note) => `
+    list.innerHTML = visibleNotes.map((note) => `
       <article class="mu-card" data-note-id="${escapeHtml(note.id)}">
         <h3>${escapeHtml(note.title || "Sin título")}</h3>
         <p class="mu-meta">${escapeHtml(dateOnly(note.created_at))}</p>
@@ -443,7 +551,8 @@
         .eq("id", id).eq("space_id", currentSpace.id);
       if (error) throw error;
       if (table === "notes") await loadNotes();
-      else await loadMemories();
+      else if (table === "memories") await loadMemories();
+      else await loadSongs();
     } catch (err) {
       console.error(err);
       alert(err.message || `No se pudo eliminar ${label}.`);
@@ -464,11 +573,12 @@
     if (action === "cancel-memory") setVisible($(`editMemory-${id}`), false);
     if (action === "save-memory") await updateMemory(id);
     if (action === "delete-memory") await deleteRecord("memories", id, "este recuerdo");
+    if (action === "delete-song") await deleteRecord("notes", id, "esta canción");
   }
 
   async function refreshSharedContent() {
     await loadCover();
-    await Promise.all([loadNotes(), loadMemories()]);
+    await Promise.all([loadNotes(), loadMemories(), loadSongs()]);
   }
 
   async function handleSession(session) {
@@ -498,6 +608,7 @@
     ensureStyles();
     ensureNotesSection();
     ensureMemoriesArea();
+    ensureMusicArea();
 
     const days = Math.max(0, Math.floor((Date.now() - new Date(`${START_DATE}T00:00:00`).getTime()) / 86400000));
     if ($("daysCount")) $("daysCount").textContent = String(days);
@@ -561,6 +672,8 @@
     $("notesList")?.addEventListener("click", onListClick);
     $("memoriesList")?.addEventListener("click", onListClick);
     $("memoryForm")?.addEventListener("submit", saveMemory);
+    $("musicForm")?.addEventListener("submit", saveSong);
+    $("musicList")?.addEventListener("click", onListClick);
     $("cancelMemoryEdit")?.addEventListener("click", resetMemoryForm);
     $("photoInput")?.addEventListener("change", (event) => changeCover(event.target.files?.[0]));
 
