@@ -121,15 +121,16 @@
       </div>
 
       <div class="photo-actions">
-        <label for="photoInput" class="photo-button">
-          📷 Agregar fotos a nuestra portada
-        </label>
-        <input
-          id="photoInput"
-          type="file"
-          accept="image/*"
-          multiple
-        >
+        <div class="cover-menu-wrap">
+          <button id="coverMenuToggle" class="photo-button" type="button" aria-expanded="false" aria-controls="coverOptionsMenu">
+            📷 Administrar fotos de portada
+          </button>
+          <div id="coverOptionsMenu" class="cover-options-menu" hidden>
+            <button id="coverAddPhotos" class="cover-menu-option" type="button">＋ Agregar fotos</button>
+            <button id="coverRemovePhoto" class="cover-menu-option danger" type="button">✕ Quitar foto actual</button>
+          </div>
+          <input id="photoInput" type="file" accept="image/*" multiple>
+        </div>
       </div>
 
       <p class="eyebrow">NUESTRO PEQUEÑO MUNDO</p>
