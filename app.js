@@ -61,7 +61,9 @@
   }
 
   function setVisible(el, visible) {
-    if (el) el.hidden = !visible;
+    if (!el) return;
+    el.hidden = !visible;
+    el.classList?.toggle("mu-hidden", !visible);
   }
 
   function showAuth(show) {
